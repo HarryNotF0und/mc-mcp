@@ -1,0 +1,17 @@
+# Connects the MC-MCP bridge (stdio MCP server) to DeepSeek Harness.
+# The installer puts the bridge at %USERPROFILE%\.mcmcp\bin\mc-mcp-bridge.exe;
+# set MCMCP_BRIDGE before starting Harness to use another path.
+# No token here: the mod writes ~/.mcmcp/connection.json while a world is open,
+# and the bridge reads it on every connect.
+- insert:
+    - id: mc-mcp-minecraft
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: minecraft
+        transport: stdio
+        command: !!js process.env.MCMCP_BRIDGE || (process.env.USERPROFILE || process.env.HOME) + '/.mcmcp/bin/mc-mcp-bridge.exe'
+        args: []
+        env:
+          MCMCP_CONNECTION_FILE: !!js (process.env.USERPROFILE || process.env.HOME) + '/.mcmcp/connection.json'
+        # Agent tools (walk, mine, place) wait at least 60 s for their job.
+        toolCallTimeoutMs: 180000

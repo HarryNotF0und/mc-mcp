@@ -183,3 +183,10 @@ Rhino 1.9.1 的 const 是函数作用域，循环体里的 const 会保留第一
 ## D32. 截图时关闭地形雾；远处目标给出警告
 
 客户端在截图时用 mixin（`FogRendererMixin`，在 `FogRenderer.setupFog` 末尾）把地形雾的起点设为无穷远，只在 `ScreenshotRenderer.capturing` 期间生效，天空和水下雾不变。客户端只持有玩家渲染距离内的区块，相机移过去也画不出来，所以 screenshot / orbit_shots / inspect_building 在目标超出渲染距离时返回 `warning`，让 AI 请玩家靠近，而不是把雾或天空当成建筑的样子。
+
+## D33. 本机连接发现文件，bridge 可以不配 token
+
+分发给别人（DeepSeek Harness 插件、zip 安装包）时，token 每台电脑、每个游戏目录都不同，而启动器的游戏目录（版本隔离）也不固定，让用户复制 token 是最大的安装障碍。方案：模组在端口监听成功后把 `url` 和 `token` 写到用户目录 `~/.mcmcp/connection.json`；bridge 在没有 `MCMCP_TOKEN` 时每次连接都重读它，所以游戏后启动、换世界、token 变化都不用重启 bridge。安全性不变：该文件和 `config/mcmcp.json` 一样只有同一个系统用户能读，token 仍然必需（防止网页等其他本机进程以外的来源，以及别的用户）。代价：同时开多个游戏时，bridge 连接最后打开世界的那个；服务器关闭时只在文件仍属于自己时删除。可用 `publishConnectionFile: false` 关闭；显式设置 `MCMCP_TOKEN` 时行为和以前完全一样。
+
+DeepSeek Harness 插件是"仅配置"bundle（`dsh-plugin/`），向内置的 `@deepseek-ai/dsh-mcp-client` 插入一行 stdio 配置。bundle 补丁里的 `!!js` 只能用全局变量（`process.env`），拿不到 bundle 自己的目录，因此 bridge 固定安装在 `%USERPROFILE%\.mcmcpin\`（可用 `MCMCP_BRIDGE` 覆盖），由 zip 里的安装脚本放置。`toolCallTimeoutMs` 设为 180 s，因为 agent 工具至少等待 60 s，正好等于 Harness 的默认超时。
+

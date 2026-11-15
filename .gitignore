@@ -36,3 +36,6 @@ bridge/target/
 /PLAN.md
 /PLAN-v2.md
 docs/review-*.md
+
+# release packages
+dist/

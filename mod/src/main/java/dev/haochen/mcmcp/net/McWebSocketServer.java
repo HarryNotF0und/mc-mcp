@@ -24,9 +24,12 @@ import java.security.MessageDigest;
 public final class McWebSocketServer extends WebSocketServer {
 	private final byte[] token;
 	private final RpcDispatcher dispatcher;
+	private final Runnable onListening;
 
-	public McWebSocketServer(InetSocketAddress address, String token, RpcDispatcher dispatcher) {
+	/** {@code onListening} (nullable) runs once the port is bound. */
+	public McWebSocketServer(InetSocketAddress address, String token, RpcDispatcher dispatcher, Runnable onListening) {
 		super(address);
+		this.onListening = onListening;
 		this.token = token.getBytes(StandardCharsets.UTF_8);
 		this.dispatcher = dispatcher;
 		setReuseAddr(true);
@@ -36,6 +39,9 @@ public final class McWebSocketServer extends WebSocketServer {
 	@Override
 	public void onStart() {
 		McMcpMod.LOGGER.info("MC-MCP listening on ws://{}:{}", getAddress().getHostString(), getPort());
+		if (onListening != null) {
+			onListening.run();
+		}
 	}
 
 	@Override

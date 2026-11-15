@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Minecraft（MC-MCP）",
+    "description": "让智能体读取、建造并截图正在运行的 Minecraft 1.21.1 世界。需要安装 MC-MCP Fabric 模组并打开一个世界。"
+  }
+}

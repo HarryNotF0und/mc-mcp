@@ -50,7 +50,7 @@ impl fmt::Display for McError {
             ),
             McError::Auth(e) => write!(
                 f,
-                "Minecraft rejected the token ({e}). Check MCMCP_TOKEN against config/mcmcp.json."
+                "Minecraft rejected the token ({e}). Check MCMCP_TOKEN against config/mcmcp.json, or unset it so the bridge reads ~/.mcmcp/connection.json."
             ),
             McError::Timeout(d) => write!(f, "Minecraft did not respond within {} ms", d.as_millis()),
             McError::Disconnected => write!(f, "connection to Minecraft was lost during the request"),
@@ -90,6 +90,24 @@ pub struct McClientConfig {
     pub token: String,
     pub request_timeout: Duration,
     pub connect_timeout: Duration,
+    /// Used when `token` is empty: the mod's `~/.mcmcp/connection.json`, re-read on every connect.
+    pub discovery: Option<Discovery>,
+}
+
+/// Where to find the running mod when no token is configured (decisions D33).
+#[derive(Clone, Debug)]
+pub struct Discovery {
+    pub path: std::path::PathBuf,
+    /// Take the URL from the file too (false when MCMCP_URL was set explicitly).
+    pub use_url: bool,
+}
+
+/// The default discovery file: `~/.mcmcp/connection.json`.
+pub fn default_connection_file() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("USERPROFILE")
+        .filter(|h| !h.is_empty())
+        .or_else(|| std::env::var_os("HOME").filter(|h| !h.is_empty()))?;
+    Some(std::path::Path::new(&home).join(".mcmcp").join("connection.json"))
 }
 
 pub struct McClient {
@@ -163,6 +181,30 @@ impl McClient {
         }
     }
 
+    /// URL and token for the next connect: the configured ones, or the discovery file's.
+    fn endpoint(&self) -> Result<(String, String), McError> {
+        let Some(d) = self.config.discovery.as_ref().filter(|_| self.config.token.is_empty()) else {
+            return Ok((self.config.url.clone(), self.config.token.clone()));
+        };
+        let text = std::fs::read_to_string(&d.path).map_err(|e| {
+            McError::Connect(format!(
+                "no running Minecraft found: cannot read {} ({e}). Open a world in Minecraft with the MC-MCP mod, or set MCMCP_TOKEN.",
+                d.path.display()
+            ))
+        })?;
+        let file: Value = serde_json::from_str(&text)
+            .map_err(|e| McError::Connect(format!("{} is not valid JSON: {e}", d.path.display())))?;
+        let token = file["token"].as_str().unwrap_or_default().to_string();
+        if token.is_empty() {
+            return Err(McError::Connect(format!("{} has no token", d.path.display())));
+        }
+        let url = match file["url"].as_str() {
+            Some(u) if d.use_url && !u.is_empty() => u.to_string(),
+            _ => self.config.url.clone(),
+        };
+        Ok((url, token))
+    }
+
     /// Returns the live connection, (re)connecting and authenticating if needed.
     async fn ensure_connected(&self) -> Result<Connection, McError> {
         let mut guard = self.conn.lock().await;
@@ -173,13 +215,14 @@ impl McClient {
         }
         *guard = None;
 
-        let connect = tokio_tungstenite::connect_async(self.config.url.as_str());
+        let (url, token) = self.endpoint()?;
+        let connect = tokio_tungstenite::connect_async(url.as_str());
         let (ws, _) = match tokio::time::timeout(self.config.connect_timeout, connect).await {
             Ok(Ok(ok)) => ok,
             Ok(Err(e)) => return Err(McError::Connect(e.to_string())),
             Err(_) => return Err(McError::Connect("connect timed out".into())),
         };
-        tracing::info!(url = %self.config.url, "connected to Minecraft");
+        tracing::info!(url = %url, "connected to Minecraft");
 
         let (mut sink, mut stream) = ws.split();
         let (outgoing, mut outgoing_rx) = mpsc::unbounded_channel::<Message>();
@@ -228,7 +271,7 @@ impl McClient {
             .send_request(
                 &conn,
                 "auth",
-                json!({"token": self.config.token}),
+                json!({"token": token}),
                 self.config.connect_timeout,
             )
             .await;
@@ -342,6 +385,7 @@ mod tests {
             token: token.into(),
             request_timeout: Duration::from_millis(300),
             connect_timeout: Duration::from_millis(500),
+            discovery: None,
         })
     }
 
@@ -376,6 +420,48 @@ mod tests {
             })
         );
         assert!(err.to_string().starts_with("error 1001: outside allowed region"));
+    }
+
+    fn discovery_client(path: std::path::PathBuf, use_url: bool) -> McClient {
+        McClient::new(McClientConfig {
+            url: "ws://127.0.0.1:1".into(),
+            token: String::new(),
+            request_timeout: Duration::from_millis(300),
+            connect_timeout: Duration::from_millis(500),
+            discovery: Some(Discovery { path, use_url }),
+        })
+    }
+
+    fn temp_file(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("mcmcp-test-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("connection.json")
+    }
+
+    #[tokio::test]
+    async fn discovery_file_supplies_url_and_token() {
+        let (url, _) = fake_mod("disc", Mode::Normal).await;
+        let path = temp_file("ok");
+        std::fs::write(&path, json!({"url": url, "token": "disc"}).to_string()).unwrap();
+        let c = discovery_client(path.clone(), true);
+        c.call("system.ping", json!({})).await.unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn missing_discovery_file_is_connect_error() {
+        let c = discovery_client(temp_file("missing").with_file_name("nope.json"), true);
+        let err = c.call("ping", json!({})).await.unwrap_err();
+        assert!(matches!(err, McError::Connect(ref m) if m.contains("no running Minecraft")), "{err}");
+    }
+
+    #[tokio::test]
+    async fn explicit_url_wins_over_discovery_url() {
+        let path = temp_file("url");
+        std::fs::write(&path, json!({"url": "ws://127.0.0.1:2", "token": "t"}).to_string()).unwrap();
+        let c = discovery_client(path.clone(), false);
+        assert_eq!(c.endpoint().unwrap(), ("ws://127.0.0.1:1".to_string(), "t".to_string()));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

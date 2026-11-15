@@ -10,6 +10,7 @@ import dev.haochen.mcmcp.api.ScriptApi;
 import dev.haochen.mcmcp.api.SystemApi;
 import dev.haochen.mcmcp.api.ViewApi;
 import dev.haochen.mcmcp.api.WorldApi;
+import dev.haochen.mcmcp.net.ConnectionFile;
 import dev.haochen.mcmcp.net.McWebSocketServer;
 import dev.haochen.mcmcp.net.RpcDispatcher;
 import dev.haochen.mcmcp.view.ViewHook;
@@ -31,6 +32,8 @@ public class McMcpMod implements ModInitializer {
 	private static Services services;
 	private static MinecraftServer server;
 	private static McWebSocketServer wsServer;
+	/** Token published in ~/.mcmcp/connection.json, or null. */
+	private static String publishedToken;
 	private static volatile ViewHook viewHook;
 
 	@Override
@@ -99,7 +102,16 @@ public class McMcpMod implements ModInitializer {
 			// GameTests call the API directly; don't fight a running dev server for the port.
 			return;
 		}
-		wsServer = new McWebSocketServer(new InetSocketAddress(config.host, config.port), config.token, dispatcher);
+		Runnable onListening = null;
+		if (config.publishConnectionFile) {
+			String token = config.token;
+			java.nio.file.Path gameDir = FabricLoader.getInstance().getGameDir();
+			onListening = () -> {
+				ConnectionFile.write(config.host, config.port, token, gameDir);
+				publishedToken = token;
+			};
+		}
+		wsServer = new McWebSocketServer(new InetSocketAddress(config.host, config.port), config.token, dispatcher, onListening);
 		wsServer.start();
 	}
 
@@ -111,6 +123,10 @@ public class McMcpMod implements ModInitializer {
 				Thread.currentThread().interrupt();
 			}
 			wsServer = null;
+		}
+		if (publishedToken != null) {
+			ConnectionFile.clear(publishedToken);
+			publishedToken = null;
 		}
 		if (services != null) {
 			services.shutdown();

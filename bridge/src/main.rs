@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use mc_mcp_bridge::mc_client::{McClient, McClientConfig};
+use mc_mcp_bridge::mc_client::{default_connection_file, Discovery, McClient, McClientConfig};
 use mc_mcp_bridge::tools::McServer;
 use rmcp::ServiceExt;
 use tracing_subscriber::EnvFilter;
@@ -18,15 +18,30 @@ async fn main() -> anyhow::Result<()> {
         .with_ansi(false)
         .init();
 
+    let env_url = std::env::var("MCMCP_URL").ok().filter(|u| !u.is_empty());
+    let token = std::env::var("MCMCP_TOKEN").unwrap_or_default();
+    // Without a token, find the running mod through the file it writes (decisions D33).
+    let discovery = if token.is_empty() {
+        std::env::var_os("MCMCP_CONNECTION_FILE")
+            .filter(|p| !p.is_empty())
+            .map(Into::into)
+            .or_else(default_connection_file)
+            .map(|path| Discovery { path, use_url: env_url.is_none() })
+    } else {
+        None
+    };
+    match &discovery {
+        Some(d) => tracing::info!("MCMCP_TOKEN is not set; reading {} on each connect", d.path.display()),
+        None if token.is_empty() => tracing::warn!("MCMCP_TOKEN is not set and no home directory was found; the mod will reject the connection"),
+        None => {}
+    }
     let config = McClientConfig {
-        url: std::env::var("MCMCP_URL").unwrap_or_else(|_| DEFAULT_URL.to_string()),
-        token: std::env::var("MCMCP_TOKEN").unwrap_or_default(),
+        url: env_url.unwrap_or_else(|| DEFAULT_URL.to_string()),
+        token,
         request_timeout: Duration::from_millis(env_u64("MCMCP_TIMEOUT_MS", 30_000)),
         connect_timeout: Duration::from_millis(env_u64("MCMCP_CONNECT_TIMEOUT_MS", 3_000)),
+        discovery,
     };
-    if config.token.is_empty() {
-        tracing::warn!("MCMCP_TOKEN is not set; the mod will reject the connection");
-    }
 
     let mc = Arc::new(McClient::new(config));
     let job_wait = Duration::from_millis(env_u64("MCMCP_JOB_WAIT_MS", 20_000));

@@ -131,6 +131,7 @@ mod tests {
             token: String::new(),
             request_timeout: Duration::from_millis(200),
             connect_timeout: Duration::from_millis(200),
+            discovery: None,
         })
     }
 

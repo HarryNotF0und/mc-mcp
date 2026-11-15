@@ -312,6 +312,7 @@ mod tests {
             token: "t".into(),
             request_timeout: Duration::from_millis(500),
             connect_timeout: Duration::from_millis(500),
+            discovery: None,
         });
         McServer::new(Arc::new(mc), Duration::from_millis(300))
     }

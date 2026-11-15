@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Minecraft (MC-MCP)",
+    "description": "Lets the agent read, build in and screenshot a running Minecraft 1.21.1 world. Needs the MC-MCP Fabric mod and an open world."
+  }
+}

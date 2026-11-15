@@ -121,7 +121,16 @@ The first start creates **`config/mcmcp.json`** in the game folder, with a rando
 
 ### 3. Connect your AI
 
-Use the `token` from `config/mcmcp.json`.
+While a world is open, the mod writes its address and token to `~/.mcmcp/connection.json`
+(`%USERPROFILE%\.mcmcp\connection.json` on Windows). A bridge started **without** `MCMCP_TOKEN`
+reads that file on every connect, so on the same computer you need no token at all:
+
+```bash
+claude mcp add minecraft -- /path/to/mc-mcp/bridge/target/release/mc-mcp-bridge
+```
+
+To pin a specific game (or connect to another computer), set `MCMCP_TOKEN` to the `token` from
+that game's `config/mcmcp.json`, as below; then the file is not used.
 
 **Claude Code**, in your project folder:
 
@@ -142,13 +151,21 @@ claude mcp add minecraft -e MCMCP_TOKEN=<token> -- /path/to/mc-mcp/bridge/target
 }
 ```
 
+**DeepSeek Harness**: build the release zip (`powershell -File packaginguild-dsh-zip.ps1`, output in
+`dist/`), or use one you were given. Unzip it and run `install.cmd`: it puts the bridge in
+`%USERPROFILE%\.mcmcpin\`, the Harness plugin in `%USERPROFILE%\.mcmcp\dsh-plugin-mc-mcp\`,
+and the mod and Fabric API in the mods folder you pick. Then in Harness open **Plugins → Add plugin**,
+paste that plugin folder's path (the installer copies it to the clipboard) and press **Install**. The
+plugin source is `dsh-plugin/`; it needs no token. To upgrade, quit Harness and run `install.cmd` again.
+
 The bridge can start before the game: it connects on the first tool call and reconnects when you
 leave and re-enter a world.
 
 | Bridge variable | Default | Meaning |
 |---|---|---|
-| `MCMCP_TOKEN` | (required) | Token from `config/mcmcp.json` |
-| `MCMCP_URL` | `ws://127.0.0.1:25580` | Where the mod listens |
+| `MCMCP_TOKEN` | (unset) | Token from `config/mcmcp.json`. Unset: read `~/.mcmcp/connection.json` on each connect |
+| `MCMCP_URL` | `ws://127.0.0.1:25580` | Where the mod listens (unset with no token: the URL from the connection file) |
+| `MCMCP_CONNECTION_FILE` | `~/.mcmcp/connection.json` | Connection file to read when there is no token |
 | `MCMCP_TIMEOUT_MS` | `30000` | Timeout for a single request |
 | `MCMCP_CONNECT_TIMEOUT_MS` | `3000` | Timeout for connecting |
 | `MCMCP_JOB_WAIT_MS` | `20000` | How long build tools wait for their job (agent tools wait at least 60 s) |
@@ -336,7 +353,8 @@ Full reference with examples: [`docs/script-api.md`](script-api.md). Ready-made 
   "blocksPerTick": 2000,
   "blockBlacklist": ["minecraft:command_block", "minecraft:tnt"],
   "scriptTimeoutMs": 5000,
-  "historySize": 50
+  "historySize": 50,
+  "publishConnectionFile": true
 }
 ```
 
@@ -353,6 +371,7 @@ Full reference with examples: [`docs/script-api.md`](script-api.md). Ready-made 
 | `blockBlacklist` | Blocks that may not be placed, also inside patterns and scripts. |
 | `scriptTimeoutMs` | Time limit for build scripts. |
 | `historySize` | Number of undo steps kept (history is lost when the server stops). |
+| `publishConnectionFile` | Write `~/.mcmcp/connection.json` while the world is open, so a local bridge needs no token. With several games open, the last one to open a world wins. |
 
 The file is re-read every time a world or server starts.
 
@@ -375,7 +394,8 @@ SSH tunnel (`ssh -L 25580:127.0.0.1:25580 server`) and keep `MCMCP_URL` at its d
 | Symptom | Fix |
 |---|---|
 | "cannot connect to Minecraft" | The game is not running, no world is open, or the port differs. Check the log for `MC-MCP listening`. |
-| "Minecraft rejected the token" | `MCMCP_TOKEN` must equal `token` in `config/mcmcp.json` of the game you are playing. |
+| "no running Minecraft found" | No world is open (or the mod is older than this feature). Open a world; the file appears when the mod logs `MC-MCP listening`. |
+| "Minecraft rejected the token" | `MCMCP_TOKEN` must equal `token` in `config/mcmcp.json` of the game you are playing. Without `MCMCP_TOKEN`: re-open the world to refresh `connection.json`. |
 | A job stays `running` with a "game is paused" warning | Close the pause menu, or press **F3 + P** so the game keeps running unfocused. |
 | Error `1001` (outside allowed region) | The message and `data.nearestAllowed` give the nearest spot where the same box fits; build there, or extend `allowedRegions`. |
 | Error `1002` (too large) | `fill_region` / `clear_region`: pass `split: true`. Otherwise split the job, or raise `maxVolumePerOp`. |
@@ -410,7 +430,8 @@ cd mod && ./gradlew runClient      # start the game with the mod (and WorldEdit)
 cd mod && ./gradlew runGametest    # 46 in-game tests (building, undo, scripts, blueprints,
                                    # previews, WorldEdit, the survival agent, site analysis
                                    # and building plans)
-cd bridge && cargo test            # 25 bridge tests (against a fake mod)
+cd bridge && cargo test            # 28 bridge tests (against a fake mod)
+powershell -File packaginguild-dsh-zip.ps1   # DeepSeek Harness release zip in dist/
 ```
 
 Design notes are in [`docs/decisions.md`](decisions.md),

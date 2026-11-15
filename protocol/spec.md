@@ -9,6 +9,15 @@
 - 连接后第一条消息必须是 `auth` 请求，否则模组返回 `-32001` 错误并关闭连接（close code 1008）。
 - 消息格式为 JSON-RPC 2.0，每条 WebSocket 文本帧一条消息，不使用批量请求。
 
+### 连接发现文件（D33）
+
+- 端口开始监听后，模组写入 `~/.mcmcp/connection.json`（Windows 为 `%USERPROFILE%\.mcmcp\connection.json`），先写临时文件再原子替换：
+  `{"format": "mcmcp.connection/1", "url": "ws://127.0.0.1:25580", "token": "...", "gameDir": "...", "pid": 1234}`。
+  `host` 为 `0.0.0.0` / `::` / 空时，`url` 用 `127.0.0.1`。
+- 服务器关闭时，若文件中的 `token` 仍是本服务器的，则删除该文件（被另一个游戏覆盖时不删）。
+- `config/mcmcp.json` 的 `publishConnectionFile: false` 关闭此行为。GameTest 不监听端口，也不写此文件。
+- bridge：未设置 `MCMCP_TOKEN` 时，每次（重新）连接都读取该文件（路径可用 `MCMCP_CONNECTION_FILE` 覆盖），用其中的 `token`；未设置 `MCMCP_URL` 时也用其中的 `url`。设置了 `MCMCP_TOKEN` 则完全不读该文件。
+
 ## 消息
 
 请求：

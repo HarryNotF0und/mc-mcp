@@ -35,6 +35,11 @@ public final class McMcpConfig {
 	 * request touches. They are always inside the allowed regions, so this stays bounded.
 	 */
 	public boolean loadChunksByDefault = true;
+	/**
+	 * Write the listening address and token to {@code ~/.mcmcp/connection.json} so a local bridge
+	 * needs no MCMCP_TOKEN (decisions D33).
+	 */
+	public boolean publishConnectionFile = true;
 
 	public record Region(String dimension, int[] min, int[] max) {
 	}

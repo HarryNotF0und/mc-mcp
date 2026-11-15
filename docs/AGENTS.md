@@ -9,7 +9,7 @@
 - 本文列出的工具并非每个部署版本都提供。先核对本次实际暴露的工具和参数，不调用缺失工具，也不为了补齐工具擅自升级服务器。尤其 `inspect_building`、`revise_building`、`get_building`、`find_flat_area`、`block_info`、`refresh_view`，以及 `buildingFile`、`includeFiles`、`keepExisting`、`split`、`orbit_shots.building` 等参数属于按实际能力使用的功能（2026-10-14 之后的 bridge 才有），缺失时执行下面的替代流程。
 - 不要例行加载 MCP 文档资源或 `build_assistant` 提示词。本文件已有常用流程。需要完整建筑范例时，可按需读取 JSON 资源 `mc://examples/two-story-house`，无须读取 Markdown。
 - 只有任务涉及游戏时，先 `ping`；再用 `get_player_state`、`get_world_info` 确认玩家、位置和维度。后续同一任务复用已获取的状态，在玩家移动、切世界或结果存疑时刷新。不要每轮重复完整初始化。
-- MCP 工具未配置时，说明需要配置 MC-MCP bridge；不要擅自安装、编译或修改客户端配置。连接失败时提示先启动带 MC-MCP 模组的 Minecraft 1.21.1 并进入世界。认证失败时提示用户核对游戏实例 `config/mcmcp.json` 中的 token 与 bridge 的 `MCMCP_TOKEN`；不要索取、显示或保存 token。
+- MCP 工具未配置时，说明需要配置 MC-MCP bridge；不要擅自安装、编译或修改客户端配置。连接失败时提示先启动带 MC-MCP 模组的 Minecraft 1.21.1 并进入世界。认证失败时提示用户重新进入世界（未设置 `MCMCP_TOKEN` 时 bridge 读取 `~/.mcmcp/connection.json`），或核对游戏实例 `config/mcmcp.json` 中的 token 与 bridge 的 `MCMCP_TOKEN`；不要索取、显示或保存 token。
 - 单人游戏暂停会使任务停滞。提示关闭暂停菜单，并用 F3+P 禁用失去焦点时暂停。超时不代表操作没有执行，先查任务状态再决定是否重试。
 
 ## 坐标、范围与基本工具
