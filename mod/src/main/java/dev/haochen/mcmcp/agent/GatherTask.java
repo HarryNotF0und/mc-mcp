@@ -177,9 +177,12 @@ public final class GatherTask extends AgentTask {
 			if (state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) {
 				return false;
 			}
-			for (ItemStack drop : Block.getDrops(state, level, pos, level.getBlockEntity(pos), agent, tool)) {
-				if (drop.is(item)) {
-					return true;
+			// Drops can be random (seeds from grass are 1 in 8): roll the loot table several times.
+			for (int roll = 0; roll < 48; roll++) {
+				for (ItemStack drop : Block.getDrops(state, level, pos, level.getBlockEntity(pos), agent, tool)) {
+					if (drop.is(item)) {
+						return true;
+					}
 				}
 			}
 			return false;

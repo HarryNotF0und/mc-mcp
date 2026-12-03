@@ -163,7 +163,7 @@ b.keepExisting(true); // 之后只写入空气/可替换方块（需新版）
 
 ## 生存玩法（假玩家）
 
-- 工具：`agent_spawn` / `agent_despawn` / `agent_state`，移动与采集 `agent_goto`（`dig:true` 可挖穿）、`agent_mine`、`agent_collect`、`agent_gather`，制作 `agent_craft`、`agent_equip`、`agent_place_block`、`agent_build`，生存 `agent_attack`、`agent_eat`、`agent_sleep`、`agent_container`、`agent_smelt`，感知 `agent_look`，设置 `agent_reflexes`，观看 `agent_watch`。
+- 工具：`agent_spawn` / `agent_despawn` / `agent_state`，移动与采集 `agent_goto`（`dig:true` 可挖穿）、`agent_mine`、`agent_collect`、`agent_gather`，制作 `agent_craft`、`agent_equip`、`agent_place_block`、`agent_build`，右键使用 `agent_use_item`，挖隧道 `agent_tunnel`，生存 `agent_attack`、`agent_eat`、`agent_sleep`、`agent_container`、`agent_smelt`，感知 `agent_look`，设置 `agent_reflexes`，观看 `agent_watch`。
 - **公平模式**：用户说"自己玩生存""不要作弊"时，只用 `agent_look` 和 `agent_state` 了解世界，不用 `get_area_summary`、`get_layer_slices`、`get_block`、`analyze_build_site`、`find_flat_area` 等上帝视角工具，也不用任何建造/填充工具。`agent_look` 只报告视线内的实体和至少一面暴露、射线能照到的方块；想找某种方块就走到别处再看，或传 `blocks:[...]` 只找那几种。
 - **反射**：默认开启。被生物攻击时自动反击，饥饿（饱食度 ≤ 14）时自动吃东西。反射行动时当前任务暂停、不计时，结束后继续；`agent_state.reflexes.doing` 显示正在做什么。打不到的怪（视线外 2 秒、8 秒打不着）会自动放弃（`reflexes.lastGaveUp`），不需要再关反射。血量 ≤ 6 且附近有怪时任务会以 "health is low" 停止，先处理危险再继续。
 - **出了什么事**：`agent_state.recentEvents` 和任务结果里的 `events` 记录受伤来源、工具用坏、战斗、进食、死亡；任务失败、物品突然消失或血量下降时先看这里，不要猜。
@@ -174,7 +174,15 @@ b.keepExisting(true); // 之后只写入空气/可替换方块（需新版）
 - **让用户观看**：用户想看假玩家玩时用 `agent_watch`（用户变成旁观模式、附身到假玩家视角）。结束时一定 `agent_watch {"stop":true}` 恢复用户的游戏模式和位置，并告诉用户 Shift 只会离开视角、不会恢复游戏模式。不要在用户没要求时切换其游戏模式。
 - **移动**：`agent_goto` 会开门（不会挖门）、穿过树叶、按血量决定能跳下多高（满血 8 格）；目标太远时分段接近。下矿或去洞穴用 `dig:true`，它会向下挖并可直接掉进下面的洞穴，不必手动每次降 5 格。失败信息里的 "closest reachable" 是它能到的最近位置。
 - **采集**：`agent_gather` 的半径在洞穴里保持小（≤ 24），找稀有矿时先用 `agent_look` 看到再挖；它会挖到够不着的掉落物旁边去捡，跳过岩浆旁的矿，一个目标 30 秒拿不到就连同周围一起放弃。
-- 长任务（`agent_gather`、`agent_smelt`、`agent_sleep`）可能返回 `running`；用 `job_status` 跟进（`result.step`、`events`、`agentHealth`），不要重复提交同一个动作。
+- **右键使用（`agent_use_item`）**：锄地 `{"item":"minecraft:wooden_hoe","pos":[泥土]}`（上方要是空气）；桶装水 `{"item":"minecraft:bucket","pos":[水源]}`；倒水 `{"item":"minecraft:water_bucket","pos":[目标格下面的方块],"face":"up"}`；喂动物 / 繁殖 `{"item":"minecraft:wheat","entity":"minecraft:cow"}` 对两只各用一次（猪用胡萝卜，鸡用种子）；打火石点下界门 `{"item":"minecraft:flint_and_steel","pos":[框底的黑曜石],"face":"up"}`。种田流程：锄地 → 对耕地用种子 `face:"up"` → 骨粉或等待。结果里 `blocks.before/after` 能确认是否生效；失败时有提示。
+- **放方块**：`agent_place_block` / `agent_build` 像玩家一样右键放置，床和门两格一起放（只给床尾 / 下半即可），火把下面没东西时自动挂墙；门、床、火把需要旁边有实心方块可依附。
+- **挖矿与隧道**：直线挖掘用 `agent_tunnel {"direction":"north","length":20,"mode":"down"}`（阶梯下矿）或 `mode:"level"`（水平找矿），比 `agent_goto dig` 快且不绕路；遇到水 / 岩浆前会停下并在 `stopped` 里说明，`oresSeen` 列出隧道壁上的矿（用 `agent_mine` 挖）。地面有洞时用背包里的圆石 / 泥土填，带上一组。
+- **建房**：坡地上 `agent_build` 加 `fillBelow:"minecraft:cobblestone"` 补地基（计入材料）；室内有凸起地形时加 `clearAir:true`（蓝图需包含空气）。
+- **水**：寻路可以涉过浅水、在深水表面游过去；头不会进水，不潜水。
+- **回血与危险**：受伤且饱食度 < 18 时反射会吃东西（饱食度 ≥ 18 才自然回血），身上要带食物。苦力怕点燃时反射会跑开；打不到的骷髅会让它退到看不见的地方，之后自己换路线或挖进墙里。
+- **工具耐久**：`agent_state.durability` 显示剩余次数，快坏时 `recentEvents` 会提示，提前做新的。
+- **重启**：游戏重启后假玩家会自己回来（同位置、同背包），无需重新 `agent_spawn`。
+- 长任务（`agent_gather`、`agent_smelt`、`agent_sleep`、`agent_tunnel`、`agent_build`）可能返回 `running`；可以传 `waitSeconds`（≤ 600）多等一会儿，或用 `job_status` 跟进（`result.step`、`events`、`agentHealth`），不要重复提交同一个动作。
 
 ## 错误处理与报告
 

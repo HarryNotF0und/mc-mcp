@@ -202,16 +202,17 @@ public final class Pathfinder {
 			if (Math.abs(side.getX() - start.getX()) > MAX_RANGE || Math.abs(side.getZ() - start.getZ()) > MAX_RANGE) {
 				continue;
 			}
-			// Walk (tunnel if digging).
-			if (solidGround(side.below())) {
+			// Walk (tunnel if digging), wade through shallow water or swim on the surface.
+			boolean swim = waterSurface(side);
+			if ((solidGround(side.below()) || swim) && dry(side.above())) {
 				List<BlockPos> d = clear(side, side.above());
 				if (d != null) {
-					out.add(new Edge(side, 1 + cost(d), d));
+					out.add(new Edge(side, 1 + cost(d) + (wet(side) ? (swim ? 3 : 1) : 0), d));
 				}
 			}
 			// Step up one block (dig out the headroom if needed).
 			BlockPos up = side.above();
-			if (solidGround(side)) {
+			if (solidGround(side) && dry(up.above())) {
 				List<BlockPos> d = clear(cur.above(2), up, up.above());
 				if (d != null) {
 					out.add(new Edge(up, 2 + cost(d), d));
@@ -328,20 +329,35 @@ public final class Pathfinder {
 		return path;
 	}
 
-	/** Feet and head fit, and there is solid ground below. */
+	/** Feet and head fit, head out of water, and there is solid ground below (or water to swim in). */
 	public boolean standable(BlockPos feet) {
-		return passable(feet) && passable(feet.above()) && solidGround(feet.below());
+		return passable(feet) && passable(feet.above()) && dry(feet.above()) && (solidGround(feet.below()) || waterSurface(feet));
 	}
 
+	/** The body fits: no collision (or a door to open), no hazard; water is fine (wading, swimming), lava is not. */
 	public boolean passable(BlockPos pos) {
 		if (!level.hasChunkAt(pos)) {
 			return false;
 		}
 		BlockState state = level.getBlockState(pos);
-		if (!state.getFluidState().isEmpty() || hazard(state)) {
+		if (!state.getFluidState().isEmpty() && !state.getFluidState().is(net.minecraft.tags.FluidTags.WATER) || hazard(state)) {
 			return false;
 		}
 		return state.getCollisionShape(level, pos).isEmpty() || openable(state);
+	}
+
+	private boolean wet(BlockPos pos) {
+		return level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER);
+	}
+
+	/** No water here (the head must stay above water: the agent cannot dive). */
+	private boolean dry(BlockPos pos) {
+		return !wet(pos);
+	}
+
+	/** Water at the feet with air above: the agent floats here, swimming. */
+	private boolean waterSurface(BlockPos feet) {
+		return wet(feet) && wet(feet.below()) && level.getBlockState(feet.above()).isAir();
 	}
 
 	private boolean solidGround(BlockPos pos) {

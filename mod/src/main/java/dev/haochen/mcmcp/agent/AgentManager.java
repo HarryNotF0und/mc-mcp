@@ -30,6 +30,63 @@ public final class AgentManager {
 	private final Map<String, Reflexes.Settings> reflexSettings = new HashMap<>();
 	private final Map<java.util.UUID, Watch> watchers = new HashMap<>();
 
+	/** Agents in the world when the server stopped, brought back on the next start. */
+	private static final String ROSTER = "mcmcp-agents.json";
+
+	/**
+	 * Remembers which agents are in the game (and their reflex settings). Their position,
+	 * inventory, health and so on are saved by the game itself, like any player's.
+	 */
+	public void saveRoster(MinecraftServer server) {
+		JsonArray list = new JsonArray();
+		agents.forEach((name, a) -> {
+			if (a.hasDisconnected()) {
+				return;
+			}
+			JsonObject o = new JsonObject();
+			o.addProperty("name", name);
+			o.addProperty("gameMode", a.gameMode.getGameModeForPlayer().getName());
+			o.add("reflexes", reflexSettings(name).toJson());
+			list.add(o);
+		});
+		try {
+			java.nio.file.Files.writeString(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve(ROSTER), list.toString());
+		} catch (java.io.IOException e) {
+			dev.haochen.mcmcp.McMcpMod.LOGGER.warn("could not save the agent list", e);
+		}
+	}
+
+	/** Brings back the agents saved by {@link #saveRoster} where they were (or alive at their bed if they had died). */
+	public void restoreRoster(MinecraftServer server) {
+		java.nio.file.Path file = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve(ROSTER);
+		if (!java.nio.file.Files.exists(file)) {
+			return;
+		}
+		try {
+			JsonArray list = com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(file)).getAsJsonArray();
+			for (var e : list) {
+				JsonObject o = e.getAsJsonObject();
+				String name = o.get("name").getAsString();
+				if (agents.containsKey(name) || server.getPlayerList().getPlayerByName(name) != null) {
+					continue;
+				}
+				if (o.has("reflexes")) {
+					JsonObject r = o.getAsJsonObject("reflexes");
+					Reflexes.Settings s = reflexSettings(name);
+					s.autoDefend = r.has("autoDefend") ? r.get("autoDefend").getAsBoolean() : s.autoDefend;
+					s.autoEat = r.has("autoEat") ? r.get("autoEat").getAsBoolean() : s.autoEat;
+					s.eatBelow = r.has("eatBelow") ? r.get("eatBelow").getAsInt() : s.eatBelow;
+					s.stopJobsBelowHealth = r.has("stopJobsBelowHealth") ? r.get("stopJobsBelowHealth").getAsInt() : s.stopJobsBelowHealth;
+				}
+				GameType mode = GameType.byName(o.has("gameMode") ? o.get("gameMode").getAsString() : "survival", GameType.SURVIVAL);
+				AgentPlayer a = spawn(server, name, server.overworld(), null, false, mode);
+				a.event("back after the server restarted");
+			}
+		} catch (RuntimeException | java.io.IOException ex) {
+			dev.haochen.mcmcp.McMcpMod.LOGGER.warn("could not bring back the saved agents", ex);
+		}
+	}
+
 	/** Where a watching player was before, to put them back. */
 	private record Watch(GameType mode, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, Vec3 pos, float yRot, float xRot) {
 	}
@@ -239,6 +296,21 @@ public final class AgentManager {
 		o.addProperty("gameMode", a.gameMode.getGameModeForPlayer().getName());
 		o.addProperty("mainHand", Inventories.id(a.getMainHandItem().getItem()));
 		o.add("inventory", Inventories.summary(a.getInventory()));
+		// Tools, weapons and armor wear out: uses left of each.
+		JsonArray tools = new JsonArray();
+		java.util.List<ItemStack> wearing = new java.util.ArrayList<>(a.getInventory().items);
+		wearing.addAll(a.getInventory().armor);
+		wearing.addAll(a.getInventory().offhand);
+		for (ItemStack s : wearing) {
+			if (!s.isEmpty() && s.isDamageableItem()) {
+				JsonObject t = new JsonObject();
+				t.addProperty("item", Inventories.id(s.getItem()));
+				t.addProperty("usesLeft", s.getMaxDamage() - s.getDamageValue());
+				t.addProperty("max", s.getMaxDamage());
+				tools.add(t);
+			}
+		}
+		o.add("durability", tools);
 		JsonObject armor = new JsonObject();
 		for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND}) {
 			ItemStack s = a.getItemBySlot(slot);

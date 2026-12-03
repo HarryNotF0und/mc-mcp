@@ -219,7 +219,7 @@ The bridge also offers a **`build_assistant`** prompt (a recommended workflow) a
 
 ---
 
-## Tool reference (50 tools)
+## Tool reference (52 tools)
 
 **Basics**: `ping`, `get_world_info` (versions, players, time, tick time, whether paused, WorldEdit).
 
@@ -270,19 +270,24 @@ The bridge also offers a **`build_assistant`** prompt (a recommended workflow) a
 | `agent_goto` | Walk somewhere (`dig: true` lets it dig through) |
 | `agent_mine` | Break a block with the best tool |
 | `agent_collect` | Pick up dropped items nearby |
-| `agent_place_block` | Place a block from the inventory |
+| `agent_place_block` | Place a block from the inventory like a player (beds and doors whole, torches on walls) |
+| `agent_use_item` | Right-click with an item: till with a hoe, scoop/pour water, feed and breed animals, light fires... |
+| `agent_tunnel` | Dig a straight tunnel or a staircase down/up; stops before water or lava, lists ores seen |
 | `agent_craft` | Craft from the inventory |
 | `agent_equip` | Hold an item or wear armor |
 | `agent_gather` | Get N of an item by itself |
-| `agent_build` | Build a blueprint by hand from the inventory |
+| `agent_build` | Build a blueprint by hand from the inventory (`clearAir`, `fillBelow` foundation on slopes) |
 | `agent_look` | What the agent can see: senses, time, entities in sight, visible notable blocks (no x-ray) |
 | `agent_attack` | Hunt and kill mobs (`target` type, `entityId`, or any hostile), then pick up drops |
 | `agent_eat` | Eat until full (picks food without side effects) |
 | `agent_sleep` | Sleep in a bed at night (sets the respawn point) |
 | `agent_container` | List, deposit into or withdraw from a chest, barrel, furnace... |
-| `agent_smelt` | Smelt/cook in a furnace, smoker or blast furnace, with just enough fuel |
+| `agent_smelt` | Smelt/cook in a furnace, smoker or blast furnace, with just enough fuel (tops it up while waiting) |
 | `agent_reflexes` | Turn auto-defend / auto-eat on or off (both on by default) |
 | `agent_watch` | Watch through the agent's eyes (spectator mode); `stop: true` restores you |
+
+Agents that are in the game when the world closes come back by themselves on the next start. Long agent
+tools wait up to 60 s and then return a running job; pass `waitSeconds` (up to 600) to wait longer.
 
 Full details of every request and response: [`protocol/spec.md`](../protocol/spec.md).
 

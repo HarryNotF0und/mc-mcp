@@ -37,6 +37,9 @@ public final class SmeltTask extends AgentTask {
 	private int expected;
 	private int taken;
 	private int idleTicks;
+	private Item fuelUsed;
+	private int fuelAdded;
+	private int cookTicks;
 
 	public SmeltTask(AgentPlayer agent, BlockPos pos, Item input, int count, @Nullable Item fuel, boolean wait) {
 		super(agent);
@@ -71,6 +74,7 @@ public final class SmeltTask extends AgentTask {
 			result.addProperty("smelted", taken);
 			return Status.DONE;
 		}
+		topUpFuel();
 		boolean lit = agent.serverLevel().getBlockState(pos).getValue(AbstractFurnaceBlock.LIT);
 		if (!lit && (furnace.getItem(IN).isEmpty() || furnace.getItem(FUEL).isEmpty())) {
 			if (++idleTicks > 40) {
@@ -121,11 +125,12 @@ public final class SmeltTask extends AgentTask {
 		if (n <= 0) {
 			throw new Failure(have == 0 ? "no " + Inventories.id(input) + " in the inventory" : "the furnace input slot is full");
 		}
-		int cookTicks = recipe.value().getCookingTime();
+		cookTicks = recipe.value().getCookingTime();
 		int needTicks = (n + in.getCount()) * cookTicks;
 		Map<Item, Integer> fuels = AbstractFurnaceBlockEntity.getFuel();
 		ItemStack fuelSlot = f.getItem(FUEL);
-		int available = fuelSlot.isEmpty() ? 0 : fuelSlot.getCount() * fuels.getOrDefault(fuelSlot.getItem(), 0);
+		// What is still burning counts too.
+		int available = burnLeft() + (fuelSlot.isEmpty() ? 0 : fuelSlot.getCount() * fuels.getOrDefault(fuelSlot.getItem(), 0));
 		int fuelAdded = 0;
 		Item fuel = null;
 		if (available < needTicks) {
@@ -137,6 +142,8 @@ public final class SmeltTask extends AgentTask {
 			int per = fuels.get(fuel);
 			int want = (needTicks - available + per - 1) / per;
 			fuelAdded = move(inv, fuel, Math.min(want, fuel.getDefaultMaxStackSize() - fuelSlot.getCount()), FUEL);
+			this.fuelAdded = fuelAdded;
+			fuelUsed = fuel;
 			if (available + fuelAdded * per < n * cookTicks / 2) {
 				result.addProperty("warning", "fuel is only enough for part of it");
 			}
@@ -153,6 +160,38 @@ public final class SmeltTask extends AgentTask {
 			result.addProperty("fuelAdded", fuelAdded);
 		}
 		result.addProperty("seconds", f.getItem(IN).getCount() * cookTicks / 20);
+	}
+
+	/** Ticks of fuel still burning. */
+	private int burnLeft() {
+		return furnace.saveWithoutMetadata(agent.serverLevel().registryAccess()).getShort("BurnTime");
+	}
+
+	/**
+	 * While waiting: when the fuel slot is empty, what burns is about to run out and input is left,
+	 * put in more fuel from the inventory (the estimate can be short, e.g. after someone took some).
+	 */
+	private void topUpFuel() {
+		ItemStack in = furnace.getItem(IN);
+		if (in.isEmpty() || !furnace.getItem(FUEL).isEmpty() || burnLeft() > 20) {
+			return;
+		}
+		Map<Item, Integer> fuels = AbstractFurnaceBlockEntity.getFuel();
+		Item fuel = fuelUsed != null && Inventories.count(agent.getInventory(), fuelUsed) > 0 ? fuelUsed : chooseFuel(fuels);
+		if (fuel == null) {
+			return;
+		}
+		int per = fuels.get(fuel);
+		int want = Math.max(1, (in.getCount() * cookTicks + per - 1) / per);
+		int n = move(agent.getInventory(), fuel, Math.min(want, fuel.getDefaultMaxStackSize()), FUEL);
+		if (n > 0) {
+			fuelUsed = fuel;
+			fuelAdded += n;
+			result.addProperty("fuel", Inventories.id(fuel));
+			result.addProperty("fuelAdded", fuelAdded);
+			result.remove("warning");
+			agent.event("added " + n + " " + Inventories.id(fuel) + " to the furnace");
+		}
 	}
 
 	/** Moves up to {@code n} of {@code item} from the inventory into a furnace slot; returns how many. */

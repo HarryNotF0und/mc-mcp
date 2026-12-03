@@ -349,11 +349,11 @@
 | `agent.goto` | `{agent?, pos, range?: 1, dig?: false}` | A* 寻路（加权 1.5）：行走、跳上 1 格、下落（3 格起，健康时更多：`3 + clamp((health−6)/2.5, 0, 5)`，满血 8 格）、开关木门和栅栏门（走过后关上）、穿过树叶（不需要 `dig`）；`dig` 时可挖穿方块，包括向下挖并掉进下面的空洞。门、栅栏门、活板门、床、工作台永远不挖。搜索未到达目标时走到离目标最近的点再重新规划（这类重新规划不计入失败次数），`result.partialPathTo`。任务 5 分钟超时。`result: {reached, blocksDug?, doorsOpened?}`；无路时错误包含 "closest reachable: x, y, z" 和当前可下落高度。 |
 | `agent.mineBlock` | `{agent?, pos, dig?: true}` | 走到触及范围（4.5 格）内，用背包中最合适的工具按原版耗时挖掘。`result: {block, tool, ticks, warning?}`（无合适工具不掉落时给出警告）。 |
 | `agent.collectItems` | `{agent?, radius?: 8, dig?: false}` | 走到附近掉落物处拾取；`dig` 时可挖出通往掉落物的路。`result.collected: {item: count}`、`unreachableItems?`。 |
-| `agent.placeBlock` | `{agent?, pos, block}` | 消耗背包中对应物品放置；需要可替换的目标、相邻有方块可依附、方块能存活。放置精确的方块状态。 |
+| `agent.placeBlock` | `{agent?, pos, block}` | 像玩家一样放置：手持物品、潜行（不打开相邻的箱子或门），右键相邻方块的一个面，由物品自身的代码放置（消耗物品、床和门两格一起放、触发进度）。点击的面和朝向从各候选里挑出能得到所请求状态的那一个；仍有细节不同（例如门铰链）时把同一方块转成请求的状态。床头 / 上半部分会改为从床尾 / 下半部分放置；第二格必须可替换。立着的火把下面没有支撑时改放到相邻墙上。需要可替换的目标、相邻有实心方块可点击、方块能存活。 |
 | `agent.craft` | `{agent?, item, count?: 1}` | 同步。按配方表合成直到产出 ≥ `count`；超过 2×2 的配方需要 4.5 格内有工作台。结果 `{item, crafted, have, warning?, inventory}`；缺料时 `-32602`，`data.inventory` 为当前背包。容器类返还物（桶）不返还。 |
 | `agent.equip` | `{agent?, item, slot?: "mainhand"}` | 同步。`slot`：`mainhand` / `offhand` / `head` / `chest` / `legs` / `feet`。 |
 | `agent.gather` | `{agent?, item, count?: 1, radius?: 24}` | 反复：找最近的、暴露在外、按战利品表（以背包最佳工具）会掉落该物品且当前工具能采集的方块 → 挖掘 → 拾取，直到背包中有 `count` 个。任务 20 分钟超时。`result: {item, have, gained, blocksMined}`（运行中也实时更新）。 |
-| `agent.buildBlueprint` | 同 `build.placeBlueprint`（`blueprint` / `name` / `schematic`、`origin`、`rotation`、`mirror`），加 `agent?` | 自下而上逐块放置，挡路的方块先挖掉，蓝图中的空气跳过。开始前检查材料：缺料时 `-32602`，`data.missing: [{item, missing}]`。`result: {placed, alreadyThere, errors?}`。 |
+| `agent.buildBlueprint` | 同 `build.placeBlueprint`（`blueprint` / `name` / `schematic`、`origin`、`rotation`、`mirror`），加 `agent?`、`clearAir?: false`、`fillBelow?: 方块`、`fillDepth?: 8 (≤16)` | 自下而上逐块放置（同 `agent.placeBlock`，床和门的第二半跟随第一半），挡路的方块先挖掉（包括床头 / 门上半所在格）。蓝图中的空气默认跳过；`clearAir` 时先自上而下挖掉蓝图空气处的方块（`result.cleared`）。`fillBelow` 时在蓝图每列最低方块下面往下填该方块直到地面（最多 `fillDepth` 格，`result.foundationBlocks`），计入材料检查。开始前检查材料：缺料时 `-32602`，`data.missing: [{item, missing}]`。`result: {placed, alreadyThere, errors?}`。 |
 
 
 ### 生存能力（v2）
@@ -364,12 +364,22 @@
 | `agent.eat` | `{agent?, item?, max?: 16}` | 任务。按原版方式吃（拿在手上使用，大多数食物 1.6 秒）直到饱食度 20、吃满 `max` 个或吃完。不指定 `item` 时只选没有副作用的食物（腐肉、蜘蛛眼、生鸡肉等除外），选补充量最接近缺口的。`result: {eaten, food, saturation, health, note?}`。 |
 | `agent.sleep` | `{agent?, pos?}` | 任务。走到床边（`pos` 为任意半格，默认 16 格内最近的空床）并躺下（同时设置重生点），醒来时完成：`result: {bed, sleeping, woke, timeOfDay}`。白天（且无雷暴）、附近有怪物、床被占用、下界/末地会以原因失败。多人时要足够多的玩家睡觉夜晚才会过去；旁观模式的玩家（例如正在 `agent.watch` 的玩家）不计入。任务 3 分钟超时。 |
 | `agent.container` | `{agent?, pos, action?: "list", items?, all?}` | 任务。走到容器触及范围内后 `list` / `deposit` / `withdraw`。容器：箱子（大箱子视为一个）、木桶、潜影盒、熔炉类、漏斗等方块实体容器。`items`：`[{item, count?}]` 或物品 id 字符串（不写数量 = 全部）；`all: true` 时存入除工具、武器、盔甲、食物外的全部，取出时取全部。`result: {moved: {item: n}, contents: [{slot,item,count}], inventory, short?, warning?}`。从熔炉产出槽取出时给予经验。 |
-| `agent.smelt` | `{agent?, pos, item, count?: 1 (≤64), fuel?, wait?: true}` | 任务。熔炉 / 烟熏炉 / 高炉：先取走已完成的产出，放入原料和刚好够用的燃料（默认优先煤/木炭，否则燃烧时间最长的非工具燃料），`wait` 时等待并取出全部产出（含经验）。输入槽有别的物品、配方不适用、没有燃料时以原因失败。`result: {input, inserted, output, fuel?, fuelAdded?, seconds, smelted?, warning?}`。任务 15 分钟超时。 |
+| `agent.smelt` | `{agent?, pos, item, count?: 1 (≤64), fuel?, wait?: true}` | 任务。熔炉 / 烟熏炉 / 高炉：先取走已完成的产出，放入原料和刚好够用的燃料（正在燃烧的剩余时间也计入；`wait` 期间燃料槽空了、火快灭了而原料还有时自动补燃料，`result.fuelAdded` 累计）（默认优先煤/木炭，否则燃烧时间最长的非工具燃料），`wait` 时等待并取出全部产出（含经验）。输入槽有别的物品、配方不适用、没有燃料时以原因失败。`result: {input, inserted, output, fuel?, fuelAdded?, seconds, smelted?, warning?}`。任务 15 分钟超时。 |
+| `agent.useItem` | `{agent?, item?, pos?, face?: "up", entityId?, entity?, sneak?: false}` | 任务。像玩家右键：先把 `item` 拿到手上（默认手上的），走到触及范围内。给 `pos` 时对方块的 `face` 面使用（原版 `useItemOn`：锄头耕地、打火石、骨粉、种子、剪刀、拉杆等）；没有效果时用物品自身的射线（`useItem`：桶装水 / 岩浆、倒水、船等），会在该面（或流体表面）上找一个射线确实能照到的点去看，看不到时再走近（2.2 格内）一次。`entityId`（来自 `agent.look`）或 `entity`（类型，16 格内最近的，优先能繁殖的成年动物）时对实体使用（`interactOn`：喂食繁殖、剪羊毛、挤奶、拴绳、命名牌）。都没有时对空气使用。`result: {held, heldAfter, outcome, pos?, face?, blocks?: {before, after, frontBefore, frontAfter}, entity?}`。没有任何效果时失败并给出提示。任务 1 分钟超时。 |
+| `agent.tunnel` | `{agent?, direction, length?: 8 (≤64), mode?: "level", fill?: true}` | 任务。从脚下沿 `direction`（东南西北）挖 1×2 的直隧道（`level`），或每步下 / 上一格的阶梯（`down` / `up`），每步用最好的工具挖开、走进去；沙砾掉下来就再挖。地面有洞时（`fill`）用背包里的圆石、圆石深板岩、泥土、下界岩等填上。即将挖开的格子或其相邻格有水 / 岩浆、洞填不上、方块挖不动时提前结束（不算失败），`stopped` 说明原因。`result: {steps, blocksDug, floorFilled?, pos, stopped?, oresSeen: [{block, pos}]}`（隧道壁上看到且还在的矿）。超时 30 秒 + 每步 20 秒。 |
 | `agent.look` | `{agent?, radius?: 16 (4–32), blocks?: [id...]}` | 同步。假玩家自己能看到的（无透视）：`self {blockPos, facing, health, food, standingOn, inWater, light, skyLight, biome}`、`world {timeOfDay, day, raining, thundering}`、`entities`（视线内，近到远：`{id, type, pos, distance, health?, hostile?, targetingAgent?, item?, count?, name?}`，掉落物最多 12 个）、`threats`（实体 id）、`blocks`（至少一面暴露且从眼睛的射线确实能照到的方块，按类型：`{block, visible, nearest: [[x,y,z]...]（最多 6 个）, more?}`；默认报告矿石、原木、床、工作台、熔炉、箱子、木桶、水源、岩浆、沙、砂砾、黏土、甘蔗、小麦、甜浆果；`blocks` 指定时只报告这些）、`around`（东南西北相邻格：`flat` / `step up (...)` / `wall (...)` / `drop N` / `fluid (...)`）。每种方块最多做 256 次射线检测、最多计 64 个，此时带 `more: true`。 |
-| `agent.setReflexes` | `{agent?, autoDefend?, autoEat?, eatBelow?, stopJobsBelowHealth?}` | 同步。按名字保存（复活后保留，服务器重启后恢复默认：都开启，`eatBelow` 14，`stopJobsBelowHealth` 6）。返回设置。 |
+| `agent.setReflexes` | `{agent?, autoDefend?, autoEat?, eatBelow?, stopJobsBelowHealth?}` | 同步。按名字保存（复活后保留，随假玩家名单一起在服务器重启后恢复；从未设置时默认：都开启，`eatBelow` 14，`stopJobsBelowHealth` 6）。返回设置。 |
 | `agent.watch` | `{agent?, player?, stop?: false}` | 同步。`stop` 时若该玩家不是由 `agent.watch` 开始观看、但处于旁观模式，则恢复其上一个游戏模式（`getPreviousGameModeForPlayer`，没有则服务器默认模式，仍是旁观则生存），并移到当前位置附近的安全站立点，`restored: true`；不是旁观模式则 `restored: false`。其余：把真实玩家（默认第一个非假玩家；也可以是另一个假玩家）切换为旁观模式并附身到假玩家视角（原版 `setCamera`，与 `/spectate` 相同），记录原游戏模式和位置。`stop: true` 恢复游戏模式和位置，`result.restored` 表示之前是否在观察。玩家按 Shift 只离开视角，仍是旁观模式，需要 `stop` 恢复。服务器重启后不会自动恢复。返回 `{player, watching, note}`。 |
 
-**反射（reflexes）**：每个 tick 在假玩家自身更新之前执行，仅生存/冒险模式、未睡觉时生效。
+**反射（reflexes）**：每个 tick 在假玩家自身更新之前执行，仅生存/冒险模式、未睡觉时生效。`autoDefend` 还包括躲避：6 格内有苦力怕正在点燃时（即使之前放弃了它）朝远离方向跑（直线不通时最多转 90°），直到它停止点燃且距离 ≥ 4 或距离 > 9；放弃一个能看到假玩家的远程怪（骷髅等）后跑到它看不见的地方（最多 6 秒）。远程怪从 4 格外射中不会取消对它的忽略。`autoEat` 除饱食度 ≤ `eatBelow` 外，受伤且饱食度 < 18（无法自然回血）时也吃。
+
+**持久化**：服务器停止时把在线假玩家的名字、游戏模式和反射设置写入世界目录 `mcmcp-agents.json`（位置、背包、生命等由原版玩家存档保存）；下次启动时自动以原名重新加入（死着的会复活，睡过床的回到床边），事件记录 "back after the server restarted"。`agent.despawn` 的不会回来。
+
+**耐久**：`agent.getState.durability: [{item, usesLeft, max}]` 列出背包、盔甲、副手中有耐久的物品；剩余 ≤ 10%（3–10 次）时记录事件 "... is almost worn out"。
+
+**寻路与水**：脚下是水、头部在水面上的格子可以走（浅水涉水，深水表面游泳，代价更高）；头不会进水，不潜水。
+
+**采集随机掉落**：`agent.gather` 判断方块是否掉落目标物品时把战利品表掷 48 次（草丛掉小麦种子只有 1/8）。
 - `autoDefend`：8 格内、视线内、正把假玩家当目标（`Mob.getTarget()`）或 10 秒内打过它的生物（非玩家），选最近的，换上伤害最高的武器，直线靠近（不走向坠落或危险方块）并按冷却攻击；目标死亡计入 `reflexes.kills`。放弃条件：失去视线 2 秒、或 8 秒内既没打中也不在触及范围内、或距离超过 12 格；放弃的生物 30 秒内不再理会（除非它又打中假玩家），记入 `reflexes.lastGaveUp`。
 - `autoEat`：饱食度 ≤ `eatBelow`，或生命值 ≤ 一半且饱食度 < 20 时，吃无副作用的食物（饱食度 ≤ 6 时也吃有副作用的）。战斗优先，战斗开始时打断进食。
 - 反射在行动时（`reflexes.doing`），假玩家当前的任务暂停（不推进、不计时），反射结束后继续。

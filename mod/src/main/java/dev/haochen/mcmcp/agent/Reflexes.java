@@ -47,6 +47,11 @@ public final class Reflexes {
 	@Nullable
 	private LivingEntity fighting;
 	private boolean eating;
+	/** Running from a fusing creeper or from an archer it cannot get at. */
+	@Nullable
+	private LivingEntity fleeing;
+	private String fleeWhy;
+	private int fleeTicks;
 	private int kills;
 	private int outOfSight;
 	private int sinceProgress;
@@ -64,12 +69,14 @@ public final class Reflexes {
 
 	/** True while a reflex is controlling the agent. */
 	public boolean active() {
-		return fighting != null || eating;
+		return fighting != null || eating || fleeing != null;
 	}
 
 	public JsonObject toJson() {
 		JsonObject o = settings.toJson();
-		if (fighting != null) {
+		if (fleeing != null) {
+			o.addProperty("doing", "getting away from " + BuiltInRegistries.ENTITY_TYPE.getKey(fleeing.getType()) + " (" + fleeWhy + ")");
+		} else if (fighting != null) {
 			o.addProperty("doing", "fighting " + BuiltInRegistries.ENTITY_TYPE.getKey(fighting.getType()));
 		} else if (eating) {
 			o.addProperty("doing", "eating");
@@ -89,10 +96,14 @@ public final class Reflexes {
 		if (agent.isDeadOrDying() || agent.isSleeping() || (mode != GameType.SURVIVAL && mode != GameType.ADVENTURE)) {
 			fighting = null;
 			eating = false;
+			fleeing = null;
 			return;
 		}
 		if (eating && !agent.isUsingItem()) {
 			eating = false;
+		}
+		if (settings.autoDefend && flee(agent)) {
+			return;
 		}
 		defend(agent);
 		if (fighting == null && !eating && settings.autoEat && !agent.isUsingItem() && hungry(agent)) {
@@ -109,9 +120,54 @@ public final class Reflexes {
 		}
 	}
 
+	/** Hungry, or hurt with too little food to heal (health only comes back at food 18 or more). */
 	private boolean hungry(AgentPlayer agent) {
 		int food = agent.getFoodData().getFoodLevel();
-		return food <= settings.eatBelow || (food < 20 && agent.getHealth() <= agent.getMaxHealth() / 2);
+		return food <= settings.eatBelow || (food < 20 && agent.getHealth() <= agent.getMaxHealth() / 2)
+				|| (food < 18 && agent.getHealth() < agent.getMaxHealth());
+	}
+
+	/**
+	 * Gets away from a creeper that is about to blow (even one it gave up fighting) and, after
+	 * giving up on an archer it cannot reach, out of its line of fire. True while running.
+	 */
+	private boolean flee(AgentPlayer agent) {
+		if (fleeing == null) {
+			Creeper c = agent.serverLevel().getEntitiesOfClass(Creeper.class, agent.getBoundingBox().inflate(6),
+							e -> e.isAlive() && e.getSwellDir() > 0)
+					.stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(agent))).orElse(null);
+			if (c == null) {
+				return false;
+			}
+			startFleeing(agent, c, "about to explode");
+		}
+		boolean done;
+		if (fleeing instanceof Creeper c) {
+			done = c.getSwellDir() <= 0 && c.distanceTo(agent) >= 4 || c.distanceTo(agent) > 9;
+		} else {
+			done = !fleeing.hasLineOfSight(agent) || fleeing.distanceTo(agent) > 20;
+		}
+		if (!fleeing.isAlive() || done || ++fleeTicks > 120) {
+			agent.zza = 0;
+			agent.setSprinting(false);
+			agent.setJumping(false);
+			fleeing = null;
+			return false;
+		}
+		Combat.flee(agent, fleeing);
+		return true;
+	}
+
+	private void startFleeing(AgentPlayer agent, LivingEntity from, String why) {
+		stopFighting(agent);
+		if (agent.isUsingItem()) {
+			agent.releaseUsingItem();
+			eating = false;
+		}
+		fleeing = from;
+		fleeWhy = why;
+		fleeTicks = 0;
+		agent.event("getting away from " + BuiltInRegistries.ENTITY_TYPE.getKey(from.getType()) + " (" + why + ")");
 	}
 
 	private void defend(AgentPlayer agent) {
@@ -146,8 +202,14 @@ public final class Reflexes {
 				agent.event("stopped fighting " + lastGaveUp);
 				ignored.put(fighting.getId(), now + IGNORE_TICKS);
 			}
+			LivingEntity archer = giveUp != null && fighting instanceof net.minecraft.world.entity.monster.RangedAttackMob
+					&& fighting.isAlive() && fighting.hasLineOfSight(agent) ? fighting : null;
 			if (fighting.isDeadOrDying() || giveUp != null) {
 				stopFighting(agent);
+			}
+			if (archer != null) {
+				startFleeing(agent, archer, "shoots from where it cannot be reached");
+				return;
 			}
 		}
 		if (fighting == null) {
@@ -177,7 +239,9 @@ public final class Reflexes {
 		if (until == null) {
 			return false;
 		}
-		boolean justHit = agent.getLastHurtByMob() == e && agent.tickCount - agent.getLastHurtByMobTimestamp() < 20;
+		// An archer hitting from afar is no sign that it can be reached.
+		boolean justHit = agent.getLastHurtByMob() == e && agent.tickCount - agent.getLastHurtByMobTimestamp() < 20
+				&& !(e instanceof net.minecraft.world.entity.monster.RangedAttackMob && e.distanceTo(agent) > 4);
 		if (justHit) {
 			ignored.remove(e.getId());
 		}

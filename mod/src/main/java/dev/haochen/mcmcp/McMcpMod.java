@@ -111,6 +111,9 @@ public class McMcpMod implements ModInitializer {
 				publishedToken = token;
 			};
 		}
+		// Agents that were in the game when the world was last closed come back.
+		Services restoring = services;
+		server.execute(() -> restoring.agents().restoreRoster(server));
 		wsServer = new McWebSocketServer(new InetSocketAddress(config.host, config.port), config.token, dispatcher, onListening);
 		wsServer.start();
 	}
@@ -127,6 +130,9 @@ public class McMcpMod implements ModInitializer {
 		if (publishedToken != null) {
 			ConnectionFile.clear(publishedToken);
 			publishedToken = null;
+		}
+		if (services != null && server != null && System.getProperty("fabric-api.gametest") == null) {
+			services.agents().saveRoster(server);
 		}
 		if (services != null) {
 			services.shutdown();

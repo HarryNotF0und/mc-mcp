@@ -90,9 +90,32 @@ public final class AgentPlayer extends ServerPlayer {
 			serverLevel().getChunkSource().move(this);
 		}
 		reflexes.tick(this);
+		if (getServer().getTickCount() % 20 == 0) {
+			warnWorn();
+		}
 		super.tick();
 		// Movement physics (what the client does for real players).
 		doTick();
+	}
+
+	/** Stacks already reported as almost worn out (by identity). */
+	private final java.util.Set<net.minecraft.world.item.ItemStack> warnedWorn = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+	/** An event when a tool or armor piece gets down to its last 10% (at most 10 uses for big ones). */
+	private void warnWorn() {
+		java.util.List<net.minecraft.world.item.ItemStack> all = new java.util.ArrayList<>(getInventory().items);
+		all.addAll(getInventory().armor);
+		all.addAll(getInventory().offhand);
+		for (var s : all) {
+			if (s.isEmpty() || !s.isDamageableItem() || warnedWorn.contains(s)) {
+				continue;
+			}
+			int left = s.getMaxDamage() - s.getDamageValue();
+			if (left <= Math.max(3, Math.min(10, s.getMaxDamage() / 10))) {
+				warnedWorn.add(s);
+				event(Inventories.id(s.getItem()) + " is almost worn out (" + left + " uses left); make a new one");
+			}
+		}
 	}
 
 	public Reflexes reflexes() {

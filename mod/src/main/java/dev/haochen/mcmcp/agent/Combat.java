@@ -119,6 +119,30 @@ public final class Combat {
 		agent.setJumping(agent.horizontalCollision || agent.isInWater());
 	}
 
+	/** Moves away from {@code e}, turning up to 90 degrees either way when straight away is blocked or unsafe. */
+	public static void flee(AgentPlayer agent, Entity e) {
+		Vec3 away = agent.position().subtract(e.position());
+		double base = Math.atan2(away.z, away.x);
+		for (double turn : new double[]{0, 0.5, -0.5, 1.0, -1.0, 1.57, -1.57}) {
+			Vec3 dir = new Vec3(Math.cos(base + turn), 0, Math.sin(base + turn));
+			BlockPos next = BlockPos.containing(agent.position().add(dir.scale(0.8)));
+			var level = agent.serverLevel();
+			boolean open = level.getBlockState(next.above()).getCollisionShape(level, next.above()).isEmpty();
+			if (open && safeStep(agent, next)) {
+				float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
+				agent.setYRot(yaw);
+				agent.setYHeadRot(yaw);
+				agent.zza = 1;
+				agent.xxa = 0;
+				agent.setSprinting(agent.getFoodData().getFoodLevel() > 6);
+				agent.setJumping(agent.horizontalCollision || agent.isInWater());
+				return;
+			}
+		}
+		agent.zza = 0;
+		agent.setJumping(false);
+	}
+
 	private static boolean safeStep(AgentPlayer agent, BlockPos feet) {
 		var level = agent.serverLevel();
 		for (int dy = 0; dy >= -3; dy--) {

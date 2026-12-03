@@ -119,7 +119,13 @@ public final class AgentApi {
 		d.onMainThread("agent.buildBlueprint", (server, p) -> {
 			AgentPlayer a = agent(p);
 			Plan plan = BlueprintApi.plan(server, p);
-			Map<Item, Integer> missing = BuildTask.missingMaterials(a, plan.blocks());
+			BuildTask.Options options = new BuildTask.Options();
+			options.clearAir = Params.bool(p, "clearAir", false);
+			if (Params.has(p, "fillBelow")) {
+				options.fillBelow = McMcpMod.services().guard().block(Params.string(p, "fillBelow"));
+				options.fillDepth = Math.max(1, Math.min(16, Params.integer(p, "fillDepth", 8)));
+			}
+			Map<Item, Integer> missing = BuildTask.missingMaterials(a, plan.blocks(), options);
 			if (!missing.isEmpty()) {
 				JsonArray list = new JsonArray();
 				missing.forEach((item, n) -> {
@@ -132,7 +138,7 @@ public final class AgentApi {
 				data.add("missing", list);
 				throw new RpcException(RpcException.INVALID_PARAMS, "not enough materials in the agent's inventory", data);
 			}
-			return start(a, "agent.buildBlueprint", plan.description(), new BuildTask(a, plan.blocks()), 1800);
+			return start(a, "agent.buildBlueprint", plan.description(), new BuildTask(a, plan.blocks(), options), 1800);
 		});
 		d.onMainThread("agent.attack", (server, p) -> {
 			AgentPlayer a = agent(p);
@@ -200,6 +206,58 @@ public final class AgentApi {
 			int count = Math.max(1, Math.min(64, Params.integer(p, "count", 1)));
 			return start(a, "agent.smelt", "smelt " + count + " " + Inventories.id(item),
 					new SmeltTask(a, pos, item, count, fuel, Params.bool(p, "wait", true)), 900);
+		});
+		d.onMainThread("agent.tunnel", (server, p) -> {
+			AgentPlayer a = agent(p);
+			net.minecraft.core.Direction dir = net.minecraft.core.Direction.byName(Params.string(p, "direction", ""));
+			if (dir == null || dir.getAxis().isVertical()) {
+				throw Params.invalid("direction must be north, south, east or west");
+			}
+			dev.haochen.mcmcp.agent.TunnelTask.Mode mode;
+			try {
+				mode = dev.haochen.mcmcp.agent.TunnelTask.Mode.valueOf(Params.string(p, "mode", "level").toUpperCase(java.util.Locale.ROOT));
+			} catch (IllegalArgumentException e) {
+				throw Params.invalid("mode must be level, down or up");
+			}
+			int length = Math.max(1, Math.min(64, Params.integer(p, "length", 8)));
+			return start(a, "agent.tunnel", "tunnel " + mode.name().toLowerCase(java.util.Locale.ROOT) + " " + length + " " + dir.getName(),
+					new dev.haochen.mcmcp.agent.TunnelTask(a, dir, length, mode, Params.bool(p, "fill", true)), 30 + length * 20);
+		});
+		d.onMainThread("agent.useItem", (server, p) -> {
+			AgentPlayer a = agent(p);
+			Item item = Params.has(p, "item") ? Inventories.item(Params.string(p, "item")) : null;
+			BlockPos pos = Params.has(p, "pos") ? Params.pos(p, "pos") : null;
+			int entityId = Params.integer(p, "entityId", -1);
+			if (entityId < 0 && Params.has(p, "entity")) {
+				var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(
+						net.minecraft.resources.ResourceLocation.tryParse(Params.string(p, "entity"))).orElse(null);
+				if (type == null) {
+					throw Params.invalid("unknown entity type: " + Params.string(p, "entity"));
+				}
+				// The nearest one, preferring adults that can still breed (for feeding).
+				var found = a.serverLevel().getEntities(a, a.getBoundingBox().inflate(16), e -> e.getType() == type && e.isAlive())
+						.stream().min(java.util.Comparator.comparingDouble((net.minecraft.world.entity.Entity e) ->
+								e instanceof net.minecraft.world.entity.animal.Animal an && (an.isBaby() || an.isInLove()) ? 1 : 0)
+								.thenComparingDouble(e -> e.distanceToSqr(a))).orElse(null);
+				if (found == null) {
+					throw Params.invalid("no " + Params.string(p, "entity") + " within 16 blocks");
+				}
+				entityId = found.getId();
+			}
+			if (pos != null && entityId >= 0) {
+				throw Params.invalid("give pos (a block) or entityId (a mob), not both");
+			}
+			net.minecraft.core.Direction face = null;
+			if (Params.has(p, "face")) {
+				face = net.minecraft.core.Direction.byName(Params.string(p, "face"));
+				if (face == null) {
+					throw Params.invalid("face must be up, down, north, south, east or west");
+				}
+			}
+			String what = (item != null ? Inventories.id(item) : "held item")
+					+ (pos != null ? " on " + pos.toShortString() : entityId >= 0 ? " on entity " + entityId : "");
+			return start(a, "agent.useItem", "use " + what,
+					new dev.haochen.mcmcp.agent.UseTask(a, item, pos, face, entityId, Params.bool(p, "sneak", false)), 60);
 		});
 		d.onMainThread("agent.look", (server, p) -> {
 			AgentPlayer a = agent(p);

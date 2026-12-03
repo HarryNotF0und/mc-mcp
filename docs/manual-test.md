@@ -123,3 +123,11 @@
 - [ ] 实机：从地表 `agent_goto {"pos":[x,-40,z],"dig":true}` 一次到达（可能是 running，跟进 job_status）。
 - [ ] 实机：在树冠上 `agent_spawn` 后 `agent_goto` 地面。
 - [ ] 实机：洞穴里 `agent_gather` 铁矿，`unreachableItems` 明显减少。
+- [ ] 实机：`agent_use_item` 锄地、种小麦、骨粉；桶装水再倒进 2×2 的坑做无限水；给两头牛喂小麦生出小牛。
+- [ ] 实机：`agent_place_block` 放床、木门（两格完整、朝向正确）、悬空处的火把挂到墙上；`agent_sleep` 能睡这张床。
+- [ ] 实机：熔炉正在烧时 `agent_container deposit` 煤，进燃料槽；`agent_smelt` 16 个生铁、燃料只给一点，等待中自动补。
+- [ ] 实机：`agent_tunnel {"direction":"north","length":30,"mode":"down"}` 下到矿层；遇到地下水 / 岩浆停下；`oresSeen` 有矿。
+- [ ] 实机：沼泽里 `agent_goto` 涉水通过；掉进水里的原木能用 `agent_collect` 捡回。
+- [ ] 实机：坡地上 `agent_build` + `fillBelow` 不悬空；`clearAir` 清掉室内凸起。
+- [ ] 实机：假玩家在线时退出世界再进，假玩家自己回来，背包和位置不变。
+- [ ] 实机：夜里靠近苦力怕，点燃时假玩家跑开；骷髅在高处时放弃后躲开。

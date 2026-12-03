@@ -32,8 +32,19 @@ public final class Containers {
 	/** Puts as much of {@code stack} as fits (merging first); {@code stack} keeps the remainder. Returns how many moved. */
 	public static int insert(Container c, ItemStack stack) {
 		int before = stack.getCount();
+		int[] order = new int[c.getContainerSize()];
+		for (int i = 0; i < order.length; i++) {
+			order[i] = i;
+		}
+		if (c instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity) {
+			// Fuel goes in the fuel slot (also while the furnace burns), everything else to be cooked.
+			order = net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.isFuel(stack) ? new int[]{1, 0} : new int[]{0};
+		}
 		for (int pass = 0; pass < 2 && !stack.isEmpty(); pass++) {
-			for (int i = 0; i < c.getContainerSize() && !stack.isEmpty(); i++) {
+			for (int i : order) {
+				if (stack.isEmpty()) {
+					break;
+				}
 				if (!c.canPlaceItem(i, stack)) {
 					continue;
 				}
