@@ -34,7 +34,7 @@ Regions are {\"min\":[x,y,z],\"max\":[x,y,z]} with both corners inclusive. \
 Recommended workflow (also available as the build_assistant prompt): get_player_state / get_area_summary \
 to find the site, get_layer_slices to inspect it, then build with run_script (read mc://docs/script-api first; \
 use dryRun or preview), fill_region or place_blocks, check the result with orbit_shots / screenshot \
-(single-player), and undo if it is wrong. For survival play without god-mode tools, spawn a fake player with agent_spawn and use the agent_* tools.";
+(single-player), and undo if it is wrong. For survival play without god-mode tools, spawn a fake player with agent_spawn and use the agent_* tools; agent_look shows only what the agent can see (fair play), and agent_watch lets the player watch through the agent's eyes.";
 
 /// An axis-aligned box of blocks; both corners are inclusive.
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]

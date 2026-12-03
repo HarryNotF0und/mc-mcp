@@ -39,6 +39,10 @@ public final class AgentJob extends Job {
 			throw new RpcException(RpcException.INTERNAL_ERROR, "agent died at " + agent.blockPosition().toShortString()
 					+ " (" + agent.getCombatTracker().getDeathMessage().getString() + "); agent_spawn brings it back");
 		}
+		if (agent.reflexes().active()) {
+			// A reflex (fighting back, eating) has the agent; the task waits and the clock stops.
+			return 1;
+		}
 		if (++ticks > maxTicks) {
 			throw new RpcException(RpcException.INTERNAL_ERROR, "timed out after " + maxTicks / 20 + " s");
 		}

@@ -26,14 +26,17 @@ public final class AgentPlayer extends ServerPlayer {
 	/** Remaining path waypoints (feet positions); empty when not moving. */
 	private List<BlockPos> path = List.of();
 	private int waypoint;
+	private Reflexes reflexes = new Reflexes(new Reflexes.Settings());
 
 	private AgentPlayer(MinecraftServer server, ServerLevel level, GameProfile profile) {
 		super(server, level, profile, ClientInformation.createDefault());
 	}
 
-	public static AgentPlayer spawn(MinecraftServer server, String name, ServerLevel level, @Nullable Vec3 pos, GameType mode) {
+	public static AgentPlayer spawn(MinecraftServer server, String name, ServerLevel level, @Nullable Vec3 pos, GameType mode,
+			Reflexes.Settings settings) {
 		GameProfile profile = new GameProfile(UUIDUtil.createOfflinePlayerUUID(name), name);
 		AgentPlayer agent = new AgentPlayer(server, level, profile);
+		agent.reflexes = new Reflexes(settings);
 		server.getPlayerList().placeNewPlayer(new FakeConnection(), agent, new CommonListenerCookie(profile, 0, ClientInformation.createDefault(), false));
 		if (agent.isDeadOrDying()) {
 			// Saved while dead: come back with full health.
@@ -59,9 +62,14 @@ public final class AgentPlayer extends ServerPlayer {
 			connection.resetPosition();
 			serverLevel().getChunkSource().move(this);
 		}
+		reflexes.tick(this);
 		super.tick();
 		// Movement physics (what the client does for real players).
 		doTick();
+	}
+
+	public Reflexes reflexes() {
+		return reflexes;
 	}
 
 	// ---- movement ----

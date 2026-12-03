@@ -48,6 +48,9 @@ pub struct GotoArgs {
     /// How close is close enough, in blocks (default 1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range: Option<f64>,
+    /// Let it dig through blocks that are in the way (needs suitable tools for speed). Default false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dig: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -144,6 +147,133 @@ pub struct BuildArgs {
     pub mirror: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchArgs {
+    /// Agent to watch, default "Agent".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Real player who watches; default the first real player online.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
+    /// true: stop watching, restore the player's game mode and position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AttackArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Entity type to hunt, e.g. "minecraft:cow" or "minecraft:zombie"; default "hostile" (any hostile mob).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Exactly this entity (an id from agent_look) instead of `target`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entity_id: Option<i32>,
+    /// How many to kill (default 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// Search radius, default 16 (max 32). Only mobs in line of sight are picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<f64>,
+    /// Pick up the drops afterwards (default true).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collect: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EatArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Food item to eat. Default: the best-fitting food without side effects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// Eat at most this many items (default 16); stops when full anyway.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SleepArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Bed position (either half). Default: the nearest free bed within 16 blocks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pos: Option<[i32; 3]>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Container block: chest (double chests count as one), barrel, shulker box, furnace, hopper...
+    pub pos: [i32; 3],
+    /// "list" (default), "deposit" or "withdraw".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// What to move: [{"item":"minecraft:cobblestone","count":32}] or plain ids ("minecraft:coal") for all of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<Value>>,
+    /// Move everything instead (deposit keeps tools, weapons, armor and food).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SmeltArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Furnace, smoker or blast furnace position.
+    pub pos: [i32; 3],
+    /// Input item, e.g. "minecraft:raw_iron".
+    pub item: String,
+    /// How many (default 1, max 64).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// Fuel item; default: coal/charcoal if it has some, else the longest-burning other fuel (not tools).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fuel: Option<String>,
+    /// Wait for the output and take it (default true). 10 s per item in a furnace, 5 s in smoker/blast furnace.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LookArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// How far to look, default 16 (4-32).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radius: Option<u32>,
+    /// Only report these blocks, e.g. ["minecraft:iron_ore","minecraft:deepslate_iron_ore"]. Default: ores, logs,
+    /// beds, workstations, chests, water, lava, sand, gravel, clay, crops.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReflexArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Hit back at mobs that attack it (default on).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_defend: Option<bool>,
+    /// Eat when hungry (default on).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_eat: Option<bool>,
+    /// Food level (0-19) at or below which it eats; default 14.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub eat_below: Option<u32>,
+}
+
 #[tool_router(router = agent_router, vis = "pub(super)")]
 impl McServer {
     #[tool(description = "Survival agent: spawn (or re-spawn after death) a fake player that acts like a real one: \
@@ -159,14 +289,14 @@ play survival without god-mode building tools. Spawning an existing agent just m
     }
 
     #[tool(description = "Survival agent: position, health, food, game mode, held item, inventory totals, armor, \
-and the job it is busy with.")]
+reflexes (and what a reflex is doing right now), and the job it is busy with.")]
     async fn agent_state(&self, Parameters(args): Parameters<AgentArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward("agent.getState", params(&args)).await)
     }
 
     #[tool(description = "Survival agent: walk to a position using A* pathfinding (walks, jumps up 1 block, drops \
-up to 4; does not swim, dig or build bridges). Fails with a reason if there is no path or it gets stuck. \
-Example: {\"pos\":[120,64,-30]}")]
+up to 4; does not swim or build bridges; digs through blocks only with dig: true). Fails with a reason if there \
+is no path or it gets stuck. Example: {\"pos\":[120,64,-30]}")]
     async fn agent_goto(&self, Parameters(args): Parameters<GotoArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward_job_waiting("agent.goto", params(&args), AGENT_WAIT).await)
     }
@@ -215,5 +345,61 @@ inventory, bottom-up, mining anything in the way. Blueprint air is skipped. If m
 immediately with the list of missing items and counts.")]
     async fn agent_build(&self, Parameters(args): Parameters<BuildArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward_job_waiting("agent.buildBlueprint", params(&args), AGENT_WAIT).await)
+    }
+
+    #[tool(description = "Let a real player watch the agent: puts them in spectator mode looking through the agent's \
+eyes (vanilla spectating). Shift leaves the view; {\"stop\":true} restores their game mode and position. \
+Spectators do not count for sleeping, so the agent can sleep through the night alone.")]
+    async fn agent_watch(&self, Parameters(args): Parameters<WatchArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward("agent.watch", params(&args)).await)
+    }
+
+    #[tool(description = "Survival agent: what the agent itself can see, without x-ray: its senses (health, food, \
+light, biome, block underfoot), time and weather, entities in line of sight (id, type, distance, hostile, \
+targetingAgent; ids work with agent_attack), notable blocks that are actually visible (a few nearest positions \
+per type), and the ground right around it. Use this instead of god-mode reads for fair survival play.")]
+    async fn agent_look(&self, Parameters(args): Parameters<LookArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward("agent.look", params(&args)).await)
+    }
+
+    #[tool(description = "Survival agent: hunt and kill mobs in melee with the best weapon (attack cooldown, reach \
+and line of sight as for a player), then pick up the drops. Default target: the nearest hostile mob. Never \
+attacks players. Example: {\"target\":\"minecraft:cow\",\"count\":2}")]
+    async fn agent_attack(&self, Parameters(args): Parameters<AttackArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward_job_waiting("agent.attack", params(&args), AGENT_WAIT).await)
+    }
+
+    #[tool(description = "Survival agent: eat until full (1.6 s per item). Without item it picks food with no side \
+effects that wastes the least. The agent also eats by itself when hungry (see agent_reflexes).")]
+    async fn agent_eat(&self, Parameters(args): Parameters<EatArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward_job_waiting("agent.eat", params(&args), AGENT_WAIT).await)
+    }
+
+    #[tool(description = "Survival agent: walk to a bed and sleep (sets the respawn point). Works at night or in a \
+thunderstorm with no monsters near; finishes when it wakes up in the morning. In multiplayer the night only \
+passes when enough real players sleep too (spectators don't count).")]
+    async fn agent_sleep(&self, Parameters(args): Parameters<SleepArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward_job_waiting("agent.sleep", params(&args), AGENT_WAIT).await)
+    }
+
+    #[tool(description = "Survival agent: walk to a chest/barrel/shulker box/furnace and list, deposit or withdraw \
+items. Returns what moved, the container contents and the agent's inventory. \
+Example: {\"pos\":[10,64,5],\"action\":\"deposit\",\"all\":true}")]
+    async fn agent_container(&self, Parameters(args): Parameters<ContainerArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward_job_waiting("agent.container", params(&args), AGENT_WAIT).await)
+    }
+
+    #[tool(description = "Survival agent: smelt or cook in a furnace, smoker or blast furnace: puts in the input and \
+just enough fuel, waits and takes the output (with experience). Long: may return state \"running\"; poll \
+job_status. Example: {\"pos\":[10,64,5],\"item\":\"minecraft:raw_iron\",\"count\":8}")]
+    async fn agent_smelt(&self, Parameters(args): Parameters<SmeltArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward_job_waiting("agent.smelt", params(&args), AGENT_WAIT).await)
+    }
+
+    #[tool(description = "Survival agent: turn its reflexes on or off. With autoDefend it hits back at mobs that \
+attack it; with autoEat it eats when the food level drops to eatBelow. While a reflex acts, the running job \
+pauses and then continues. Both are on by default. Returns the settings.")]
+    async fn agent_reflexes(&self, Parameters(args): Parameters<ReflexArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.forward("agent.setReflexes", params(&args)).await)
     }
 }

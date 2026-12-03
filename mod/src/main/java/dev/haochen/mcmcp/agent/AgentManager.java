@@ -23,6 +23,12 @@ public final class AgentManager {
 
 	private final Map<String, AgentPlayer> agents = new HashMap<>();
 	private final Map<AgentPlayer, AgentJob> busy = new HashMap<>();
+	private final Map<String, Reflexes.Settings> reflexSettings = new HashMap<>();
+	private final Map<java.util.UUID, Watch> watchers = new HashMap<>();
+
+	/** Where a watching player was before, to put them back. */
+	private record Watch(GameType mode, net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, Vec3 pos, float yRot, float xRot) {
+	}
 
 	public AgentPlayer spawn(MinecraftServer server, String name, ServerLevel level, @Nullable Vec3 pos, GameType mode) {
 		AgentPlayer existing = agents.get(name);
@@ -39,7 +45,8 @@ public final class AgentManager {
 		if (server.getPlayerList().getPlayerByName(name) != null) {
 			throw Params.invalid("a real player named " + name + " is online; pick another agent name");
 		}
-		AgentPlayer agent = AgentPlayer.spawn(server, name, level, pos, mode);
+		AgentPlayer agent = AgentPlayer.spawn(server, name, level, pos, mode,
+				reflexSettings.computeIfAbsent(name, n -> new Reflexes.Settings()));
 		agents.put(name, agent);
 		return agent;
 	}
@@ -76,6 +83,48 @@ public final class AgentManager {
 		return job.toJson();
 	}
 
+	/** Makes {@code viewer} a spectator looking through the agent's eyes. */
+	public void watch(net.minecraft.server.level.ServerPlayer viewer, AgentPlayer agent) {
+		watchers.computeIfAbsent(viewer.getUUID(), u -> new Watch(viewer.gameMode.getGameModeForPlayer(),
+				viewer.level().dimension(), viewer.position(), viewer.getYRot(), viewer.getXRot()));
+		if (viewer.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
+			viewer.setGameMode(GameType.SPECTATOR);
+		}
+		if (viewer.level() != agent.level()) {
+			viewer.teleportTo(agent.serverLevel(), agent.getX(), agent.getY(), agent.getZ(), agent.getYRot(), agent.getXRot());
+		}
+		viewer.setCamera(agent);
+	}
+
+	/** Ends watching and restores the game mode and position; false if the player was not watching. */
+	public boolean unwatch(net.minecraft.server.level.ServerPlayer viewer) {
+		viewer.setCamera(viewer);
+		Watch w = watchers.remove(viewer.getUUID());
+		if (w == null) {
+			return false;
+		}
+		ServerLevel level = viewer.server.getLevel(w.dimension());
+		if (level != null) {
+			viewer.teleportTo(level, w.pos().x, w.pos().y, w.pos().z, w.yRot(), w.xRot());
+		}
+		viewer.setGameMode(w.mode());
+		return true;
+	}
+
+	public boolean watching(net.minecraft.server.level.ServerPlayer viewer) {
+		return watchers.containsKey(viewer.getUUID());
+	}
+
+	/** Reflex settings for an agent name (kept across respawns). */
+	public Reflexes.Settings reflexSettings(String name) {
+		return reflexSettings.computeIfAbsent(name, n -> new Reflexes.Settings());
+	}
+
+	@Nullable
+	public AgentJob job(AgentPlayer agent) {
+		return busy.get(agent);
+	}
+
 	void finished(AgentPlayer agent, AgentJob job) {
 		busy.remove(agent, job);
 	}
@@ -104,6 +153,7 @@ public final class AgentManager {
 			}
 		}
 		o.add("equipment", armor);
+		o.add("reflexes", a.reflexes().toJson());
 		AgentJob job = busy.get(a);
 		if (job != null) {
 			o.addProperty("busyWithJob", job.id());

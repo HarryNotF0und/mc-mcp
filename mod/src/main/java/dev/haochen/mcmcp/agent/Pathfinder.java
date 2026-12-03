@@ -278,7 +278,7 @@ public final class Pathfinder {
 		return !hazard(state) && state.isFaceSturdy(level, pos, Direction.UP);
 	}
 
-	private static boolean hazard(BlockState state) {
+	static boolean hazard(BlockState state) {
 		return state.is(BlockTags.FIRE) || state.is(Blocks.LAVA) || state.is(Blocks.MAGMA_BLOCK)
 				|| state.is(Blocks.CACTUS) || state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.COBWEB)
 				|| state.is(Blocks.POWDER_SNOW) || state.is(Blocks.CAMPFIRE) || state.is(Blocks.SOUL_CAMPFIRE)

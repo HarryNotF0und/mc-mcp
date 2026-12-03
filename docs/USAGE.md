@@ -64,10 +64,20 @@ A fake player (the **agent**) joins the game and acts like a real player, withou
 - **picks up** items, **places** blocks from its inventory, **crafts** with the game's recipes
   (needs a crafting table for 3 × 3 recipes), **equips** tools and armor,
 - **gathers** "10 cobblestone" or "5 oak logs" by itself, and **builds a blueprint by hand**,
-  telling you exactly which materials are missing.
+  telling you exactly which materials are missing,
+- **hunts and fights** mobs with its best weapon, **eats**, **sleeps** in a bed, uses **chests**
+  and **furnaces** (smelting with just enough fuel),
+- has **reflexes** between tool calls: it hits back at mobs that attack it and eats when hungry
+  (the current job pauses meanwhile and then continues),
+- **looks around fairly** (`agent_look`): only what it can actually see, no x-ray.
 
 It takes damage and can die. Every failure comes with a reason ("no path", "stuck", "died",
-"needs a better tool", ...).
+"needs a better tool", "can only sleep at night", ...).
+
+**Watch it play**: *"Let me watch the agent"* → `agent_watch` puts you in spectator mode looking
+through the agent's eyes. Shift leaves the view; *"stop watching"* (`agent_watch` with `stop`)
+gives you back your game mode and position. While you watch, the agent can sleep through the
+night on its own (spectators don't count for sleeping).
 
 ### Safety
 - The mod only listens on `127.0.0.1` and requires a random token.
@@ -193,6 +203,8 @@ Just describe what you want. Some examples:
 - *"Spawn an agent. Without building tools, chop a tree, make a crafting table and a wooden
   pickaxe, then mine 10 cobblestone."*
 - *"Have the agent build the `house` blueprint by hand and tell me what materials it still needs."*
+- *"Let me watch the agent. Play survival on your own: get wood, stone tools, food and iron, and
+  sleep in a bed at night. Only use what the agent can see."*
 
 The bridge also offers a **`build_assistant`** prompt (a recommended workflow) and a resource
 **`mc://docs/script-api`** (the scripting reference). Claude reads these on its own when it needs them.
@@ -207,7 +219,7 @@ The bridge also offers a **`build_assistant`** prompt (a recommended workflow) a
 
 ---
 
-## Tool reference (43 tools)
+## Tool reference (50 tools)
 
 **Basics**: `ping`, `get_world_info` (versions, players, time, tick time, whether paused, WorldEdit).
 
@@ -263,6 +275,14 @@ The bridge also offers a **`build_assistant`** prompt (a recommended workflow) a
 | `agent_equip` | Hold an item or wear armor |
 | `agent_gather` | Get N of an item by itself |
 | `agent_build` | Build a blueprint by hand from the inventory |
+| `agent_look` | What the agent can see: senses, time, entities in sight, visible notable blocks (no x-ray) |
+| `agent_attack` | Hunt and kill mobs (`target` type, `entityId`, or any hostile), then pick up drops |
+| `agent_eat` | Eat until full (picks food without side effects) |
+| `agent_sleep` | Sleep in a bed at night (sets the respawn point) |
+| `agent_container` | List, deposit into or withdraw from a chest, barrel, furnace... |
+| `agent_smelt` | Smelt/cook in a furnace, smoker or blast furnace, with just enough fuel |
+| `agent_reflexes` | Turn auto-defend / auto-eat on or off (both on by default) |
+| `agent_watch` | Watch through the agent's eyes (spectator mode); `stop: true` restores you |
 
 Full details of every request and response: [`protocol/spec.md`](../protocol/spec.md).
 
@@ -407,6 +427,8 @@ SSH tunnel (`ssh -L 25580:127.0.0.1:25580 server`) and keep `MCMCP_URL` at its d
 | Head bumps on stairs built from a plan | Fixed: plans now get 3 blocks of headroom per step and `STAIRS_HEADROOM` reports anything in the way. Rebuild older houses' stairwells (revise or re-place). |
 | "screenshots need the game client" | You are on a dedicated server; use `get_layer_slices` instead. |
 | The agent "could not reach" something | It cannot swim or build bridges; move it closer with `agent_goto` (`dig: true`), or pick another target. |
+| The agent stands still while a mob attacks / its job seems frozen | A reflex is acting (`agent_state` → `reflexes.doing`); the job continues afterwards. Give it a weapon, or turn `autoDefend` off. |
+| Watching: stuck in spectator mode | `agent_watch` with `stop: true` restores your game mode and position (after a server restart use `/gamemode`). |
 | "port already in use" in the log | Another world or server is using 25580; change `port` (and `MCMCP_URL`). |
 
 ---
@@ -417,7 +439,7 @@ SSH tunnel (`ssh -L 25580:127.0.0.1:25580 server`) and keep `MCMCP_URL` at its d
 - Undo history is kept in memory only; it is cleared when the world/server stops.
 - Blueprints and schematics carry blocks but not block entity contents (chest items, sign text).
 - Script engine: Rhino (ES5 plus most of ES6, no `class`; see the script API). It has no memory limit.
-- The agent does not swim, fight, eat, smelt, or build bridges/pillars to cross gaps.
+- The agent does not swim, use bows/shields, trade, enchant, or build bridges/pillars to cross gaps. It fights only in melee.
 - Previews are sent to players online at the time; players who join later see the real world.
 
 ---

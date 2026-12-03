@@ -5,7 +5,9 @@ Let AI assistants build and play in Minecraft through the Model Context Protocol
 - **God mode**: perceive the world, place/fill blocks, run build scripts, rotate and reuse
   blueprints, preview with fake blocks, take screenshots, and undo anything (optional WorldEdit
   patterns and schematics).
-- **Survival mode**: a fake player that walks, mines, gathers, crafts and builds by hand.
+- **Survival mode**: a fake player that walks, mines, gathers, crafts, builds by hand, hunts,
+  fights back, eats, sleeps and uses chests and furnaces, sees only what it can see, and can be
+  watched through its own eyes.
 
 Minecraft 1.21.1 · Fabric · Rust MCP bridge.
 

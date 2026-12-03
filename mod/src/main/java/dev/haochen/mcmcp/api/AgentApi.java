@@ -6,6 +6,13 @@ import dev.haochen.mcmcp.McMcpMod;
 import dev.haochen.mcmcp.Services;
 import dev.haochen.mcmcp.agent.AgentManager;
 import dev.haochen.mcmcp.agent.AgentPlayer;
+import dev.haochen.mcmcp.agent.AttackTask;
+import dev.haochen.mcmcp.agent.ContainerTask;
+import dev.haochen.mcmcp.agent.EatTask;
+import dev.haochen.mcmcp.agent.Perception;
+import dev.haochen.mcmcp.agent.Reflexes;
+import dev.haochen.mcmcp.agent.SleepTask;
+import dev.haochen.mcmcp.agent.SmeltTask;
 import dev.haochen.mcmcp.agent.BuildTask;
 import dev.haochen.mcmcp.agent.CollectTask;
 import dev.haochen.mcmcp.agent.Crafting;
@@ -22,14 +29,21 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Survival-mode agent (stage 5): a fake player that walks, mines, collects, places and crafts
@@ -110,6 +124,134 @@ public final class AgentApi {
 			}
 			return start(a, "agent.buildBlueprint", plan.description(), new BuildTask(a, plan.blocks()), 1800);
 		});
+		d.onMainThread("agent.attack", (server, p) -> {
+			AgentPlayer a = agent(p);
+			int entityId = Params.integer(p, "entityId", -1);
+			EntityType<?> type = null;
+			String target = Params.string(p, "target", "hostile");
+			if (entityId < 0 && !target.equals("hostile")) {
+				ResourceLocation rl = ResourceLocation.tryParse(target);
+				type = rl == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(rl).orElse(null);
+				if (type == null) {
+					throw Params.invalid("unknown entity type: " + target + " (use e.g. minecraft:zombie, minecraft:cow, or \"hostile\")");
+				}
+				if (type == EntityType.PLAYER) {
+					throw Params.invalid("the agent does not attack players");
+				}
+			}
+			int count = Math.max(1, Params.integer(p, "count", 1));
+			double radius = Math.min(32, Math.max(2, Params.number(p, "radius", 16)));
+			String what = entityId >= 0 ? "entity " + entityId : count + " " + target;
+			return start(a, "agent.attack", "attack " + what,
+					new AttackTask(a, type, entityId, count, radius, Params.bool(p, "collect", true)), 300);
+		});
+		d.onMainThread("agent.eat", (server, p) -> {
+			AgentPlayer a = agent(p);
+			Item item = Params.has(p, "item") ? Inventories.item(Params.string(p, "item")) : null;
+			return start(a, "agent.eat", "eat", new EatTask(a, item, Math.max(1, Params.integer(p, "max", 16))), 120);
+		});
+		d.onMainThread("agent.sleep", (server, p) -> {
+			AgentPlayer a = agent(p);
+			BlockPos bed = Params.has(p, "pos") ? Params.pos(p, "pos") : null;
+			return start(a, "agent.sleep", "sleep", new SleepTask(a, bed), 180);
+		});
+		d.onMainThread("agent.container", (server, p) -> {
+			AgentPlayer a = agent(p);
+			BlockPos pos = Params.pos(p, "pos");
+			ContainerTask.Action action;
+			try {
+				action = ContainerTask.Action.valueOf(Params.string(p, "action", "list").toUpperCase(java.util.Locale.ROOT));
+			} catch (IllegalArgumentException e) {
+				throw Params.invalid("action must be list, deposit or withdraw");
+			}
+			boolean all = Params.bool(p, "all", false);
+			Map<Item, Integer> items = new LinkedHashMap<>();
+			if (Params.has(p, "items")) {
+				for (var e : Params.array(p, "items")) {
+					if (e.isJsonPrimitive()) {
+						items.put(Inventories.item(e.getAsString()), -1);
+					} else {
+						JsonObject o = e.getAsJsonObject();
+						items.put(Inventories.item(Params.string(o, "item")), Params.integer(o, "count", -1));
+					}
+				}
+			}
+			if (action != ContainerTask.Action.LIST && items.isEmpty() && !all) {
+				throw Params.invalid("give items ([{\"item\":..., \"count\":...}] or item ids for all of each) or all: true");
+			}
+			return start(a, "agent.container", action.name().toLowerCase(java.util.Locale.ROOT) + " at " + pos.toShortString(),
+					new ContainerTask(a, pos, action, items, all), 120);
+		});
+		d.onMainThread("agent.smelt", (server, p) -> {
+			AgentPlayer a = agent(p);
+			BlockPos pos = Params.pos(p, "pos");
+			Item item = Inventories.item(Params.string(p, "item"));
+			Item fuel = Params.has(p, "fuel") ? Inventories.item(Params.string(p, "fuel")) : null;
+			int count = Math.max(1, Math.min(64, Params.integer(p, "count", 1)));
+			return start(a, "agent.smelt", "smelt " + count + " " + Inventories.id(item),
+					new SmeltTask(a, pos, item, count, fuel, Params.bool(p, "wait", true)), 900);
+		});
+		d.onMainThread("agent.look", (server, p) -> {
+			AgentPlayer a = agent(p);
+			int radius = Math.min(32, Math.max(4, Params.integer(p, "radius", 16)));
+			Set<Block> wanted = new HashSet<>();
+			if (Params.has(p, "blocks")) {
+				for (var e : Params.array(p, "blocks")) {
+					ResourceLocation rl = ResourceLocation.tryParse(e.getAsString());
+					Block b = rl == null ? null : BuiltInRegistries.BLOCK.getOptional(rl).orElse(null);
+					if (b == null) {
+						throw Params.invalid("unknown block: " + e.getAsString());
+					}
+					wanted.add(b);
+				}
+			}
+			JsonObject o = Perception.look(a, radius, wanted);
+			o.addProperty("agent", a.getGameProfile().getName());
+			return o;
+		});
+		d.onMainThread("agent.setReflexes", (server, p) -> {
+			Reflexes.Settings s = agents().reflexSettings(name(p));
+			s.autoDefend = Params.bool(p, "autoDefend", s.autoDefend);
+			s.autoEat = Params.bool(p, "autoEat", s.autoEat);
+			s.eatBelow = Math.max(0, Math.min(19, Params.integer(p, "eatBelow", s.eatBelow)));
+			JsonObject o = s.toJson();
+			o.addProperty("agent", name(p));
+			return o;
+		});
+		d.onMainThread("agent.watch", AgentApi::watch);
+	}
+
+	/**
+	 * Puts a real player into spectator mode looking through the agent's eyes (vanilla
+	 * spectating, as with /spectate), or with {@code stop} restores their game mode and position.
+	 */
+	private static JsonObject watch(MinecraftServer server, JsonObject p) {
+		ServerPlayer viewer;
+		if (Params.has(p, "player")) {
+			viewer = server.getPlayerList().getPlayerByName(Params.string(p, "player"));
+			if (viewer == null) {
+				throw Params.invalid("no player named " + Params.string(p, "player") + " is online");
+			}
+		} else {
+			viewer = server.getPlayerList().getPlayers().stream().filter(pl -> !(pl instanceof AgentPlayer)).findFirst()
+					.orElseThrow(() -> Params.invalid("no real player is online to watch"));
+		}
+		JsonObject o = new JsonObject();
+		o.addProperty("player", viewer.getGameProfile().getName());
+		if (Params.bool(p, "stop", false)) {
+			o.addProperty("restored", agents().unwatch(viewer));
+			o.addProperty("gameMode", viewer.gameMode.getGameModeForPlayer().getName());
+			return o;
+		}
+		AgentPlayer a = agent(p);
+		if (a == viewer) {
+			throw Params.invalid("an agent cannot watch itself");
+		}
+		agents().watch(viewer, a);
+		o.addProperty("watching", a.getGameProfile().getName());
+		o.addProperty("note", "the player is now a spectator seeing through the agent's eyes; Shift leaves the view, "
+				+ "agent_watch with stop: true restores the game mode and position");
+		return o;
 	}
 
 	private static JsonObject spawn(MinecraftServer server, JsonObject p) {

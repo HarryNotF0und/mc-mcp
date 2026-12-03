@@ -159,7 +159,19 @@ b.keepExisting(true); // 之后只写入空气/可替换方块（需新版）
 - 新版默认自动加载读写涉及的未加载区块（配置 `loadChunksByDefault`，只在允许区域内），一般不必再传 `loadChunks:true`；旧版仍需要。不要自动扩大区域、禁用保护或使用 `ignoreValidation:true` / `replaceExisting:true` 绕过问题；用户明确授权相应效果后才使用。
 - 世界放置抑制邻居更新：不要承诺自动流体、落沙或红石正常激活。当前没有红石网络检查/触发/测试工具。只完成放置不能证明电路能工作。
 - 截图工具仅单人客户端可用；客户端渲染距离外的结构不会完整显示，结果里的 `warning` 会说明。服务器 loadChunks=true 也不保证客户端已渲染。拿不到图片或收到距离警告时不得声称已经看过。
-- 生存玩法用 `agent_spawn`、`agent_state`、`agent_goto`、`agent_mine`、`agent_collect`、`agent_place_block`、`agent_craft`、`agent_equip`、`agent_gather`、`agent_build`、`agent_despawn`。材料来自库存，会消耗，有伤害和死亡；不要用创造式工具替用户绕过生存要求。无路径或材料不足先查状态，按具体原因处理，不无限重试。
+- 生存玩法用 `agent_*` 工具（见下一节）。材料来自库存，会消耗，有伤害和死亡；不要用创造式工具替用户绕过生存要求。无路径或材料不足先查状态，按具体原因处理，不无限重试。
+
+## 生存玩法（假玩家）
+
+- 工具：`agent_spawn` / `agent_despawn` / `agent_state`，移动与采集 `agent_goto`（`dig:true` 可挖穿）、`agent_mine`、`agent_collect`、`agent_gather`，制作 `agent_craft`、`agent_equip`、`agent_place_block`、`agent_build`，生存 `agent_attack`、`agent_eat`、`agent_sleep`、`agent_container`、`agent_smelt`，感知 `agent_look`，设置 `agent_reflexes`，观看 `agent_watch`。
+- **公平模式**：用户说"自己玩生存""不要作弊"时，只用 `agent_look` 和 `agent_state` 了解世界，不用 `get_area_summary`、`get_layer_slices`、`get_block`、`analyze_build_site`、`find_flat_area` 等上帝视角工具，也不用任何建造/填充工具。`agent_look` 只报告视线内的实体和至少一面暴露、射线能照到的方块；想找某种方块就走到别处再看，或传 `blocks:[...]` 只找那几种。
+- **反射**：默认开启。被生物攻击时自动反击，饥饿（饱食度 ≤ 14）时自动吃东西。反射行动时当前任务暂停、不计时，结束后继续；`agent_state.reflexes.doing` 显示正在做什么。任务看起来卡住时先看这里。
+- **夜晚与生存循环**：常看 `agent_look.world.timeOfDay`（12542 之后为夜）和 `threats`。天黑前回到床边 `agent_sleep`，或躲进挖出的封闭空间；血少（< 10）时先吃东西、远离怪物再继续。死亡后任务失败并给出死因，`agent_spawn` 复活（背包掉落在死亡处，需要去捡）。
+- **战斗**：`agent_attack` 默认打最近的敌对生物；打猎用 `target:"minecraft:cow"` 等，结束后自动捡掉落物。只会近战，先做剑（或斧）。苦力怕点燃时它会后退。不会攻击玩家。
+- **食物**：`agent_eat` 只挑没有副作用的食物；要吃腐肉等需指定 `item`。生肉用 `agent_smelt`（熔炉或烟熏炉）烤熟更好。
+- **熔炉与箱子**：`agent_smelt` 自动放入刚好够用的燃料（优先煤/木炭，其次木头类；不会烧工具），默认等待并取出产出；输入槽被别的东西占着时先 `agent_container` 取出。`agent_container` 的 `deposit` + `all:true` 会保留工具、武器、盔甲和食物。
+- **让用户观看**：用户想看假玩家玩时用 `agent_watch`（用户变成旁观模式、附身到假玩家视角）。结束时一定 `agent_watch {"stop":true}` 恢复用户的游戏模式和位置，并告诉用户 Shift 只会离开视角、不会恢复游戏模式。不要在用户没要求时切换其游戏模式。
+- 长任务（`agent_gather`、`agent_smelt`、`agent_sleep`）可能返回 `running`；用 `job_status` 跟进，不要重复提交同一个动作。
 
 ## 错误处理与报告
 

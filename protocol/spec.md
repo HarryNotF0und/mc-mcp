@@ -345,7 +345,7 @@
 |---|---|---|
 | `agent.spawn` | `{agent?, pos?: [x,y,z], dimension?, gameMode?: "survival"}` | 生成；已存在则移动到 `pos`；死亡状态则复活。默认出现在第一个真实玩家旁边。返回状态。名字 3–16 位字母数字下划线，不能与在线真实玩家重名。 |
 | `agent.despawn` | `{agent?}` | 离开游戏（背包保存）。 |
-| `agent.getState` | `{agent?}` | `{agent, dimension, pos, blockPos, dead, health, food, gameMode, mainHand, inventory: [{item,count}], equipment: {slot: item}, busyWithJob?}` |
+| `agent.getState` | `{agent?}` | `{agent, dimension, pos, blockPos, dead, health, food, gameMode, mainHand, inventory: [{item,count}], equipment: {slot: item}, reflexes: {autoDefend, autoEat, eatBelow, doing?, kills?}, busyWithJob?}` |
 | `agent.goto` | `{agent?, pos, range?: 1, dig?: false}` | A* 寻路：行走、跳上 1 格、下落最多 4 格；`dig` 时可挖穿方块。任务 5 分钟超时。`result.reached`、`result.blocksDug`。 |
 | `agent.mineBlock` | `{agent?, pos, dig?: true}` | 走到触及范围（4.5 格）内，用背包中最合适的工具按原版耗时挖掘。`result: {block, tool, ticks, warning?}`（无合适工具不掉落时给出警告）。 |
 | `agent.collectItems` | `{agent?, radius?: 8}` | 走到附近掉落物处拾取。`result.collected: {item: count}`。 |
@@ -354,6 +354,25 @@
 | `agent.equip` | `{agent?, item, slot?: "mainhand"}` | 同步。`slot`：`mainhand` / `offhand` / `head` / `chest` / `legs` / `feet`。 |
 | `agent.gather` | `{agent?, item, count?: 1, radius?: 24}` | 反复：找最近的、暴露在外、按战利品表（以背包最佳工具）会掉落该物品且当前工具能采集的方块 → 挖掘 → 拾取，直到背包中有 `count` 个。任务 20 分钟超时。`result: {item, have, gained, blocksMined}`（运行中也实时更新）。 |
 | `agent.buildBlueprint` | 同 `build.placeBlueprint`（`blueprint` / `name` / `schematic`、`origin`、`rotation`、`mirror`），加 `agent?` | 自下而上逐块放置，挡路的方块先挖掉，蓝图中的空气跳过。开始前检查材料：缺料时 `-32602`，`data.missing: [{item, missing}]`。`result: {placed, alreadyThere, errors?}`。 |
+
+
+### 生存能力（v2）
+
+| 方法 | params | 说明 |
+|---|---|---|
+| `agent.attack` | `{agent?, target?: "hostile", entityId?, count?: 1, radius?: 16, collect?: true}` | 任务。`target` 为实体类型 id（如 `minecraft:cow`）或 `"hostile"`（任意敌对生物）；`entityId`（来自 `agent.look`）指定单个实体。只选视线内的；寻路接近（目标移动时重新规划），在 3 格触及范围内按攻击冷却（≥ 0.95）用伤害最高的武器近战，靠近点燃的苦力怕时后退。不攻击玩家。完成后默认在 8 格内拾取掉落物。`result: {killed: [{type, at}], collected?, note?}`。单个目标 30 秒打不到就换下一个。 |
+| `agent.eat` | `{agent?, item?, max?: 16}` | 任务。按原版方式吃（拿在手上使用，大多数食物 1.6 秒）直到饱食度 20、吃满 `max` 个或吃完。不指定 `item` 时只选没有副作用的食物（腐肉、蜘蛛眼、生鸡肉等除外），选补充量最接近缺口的。`result: {eaten, food, saturation, health, note?}`。 |
+| `agent.sleep` | `{agent?, pos?}` | 任务。走到床边（`pos` 为任意半格，默认 16 格内最近的空床）并躺下（同时设置重生点），醒来时完成：`result: {bed, sleeping, woke, timeOfDay}`。白天（且无雷暴）、附近有怪物、床被占用、下界/末地会以原因失败。多人时要足够多的玩家睡觉夜晚才会过去；旁观模式的玩家（例如正在 `agent.watch` 的玩家）不计入。任务 3 分钟超时。 |
+| `agent.container` | `{agent?, pos, action?: "list", items?, all?}` | 任务。走到容器触及范围内后 `list` / `deposit` / `withdraw`。容器：箱子（大箱子视为一个）、木桶、潜影盒、熔炉类、漏斗等方块实体容器。`items`：`[{item, count?}]` 或物品 id 字符串（不写数量 = 全部）；`all: true` 时存入除工具、武器、盔甲、食物外的全部，取出时取全部。`result: {moved: {item: n}, contents: [{slot,item,count}], inventory, short?, warning?}`。从熔炉产出槽取出时给予经验。 |
+| `agent.smelt` | `{agent?, pos, item, count?: 1 (≤64), fuel?, wait?: true}` | 任务。熔炉 / 烟熏炉 / 高炉：先取走已完成的产出，放入原料和刚好够用的燃料（默认优先煤/木炭，否则燃烧时间最长的非工具燃料），`wait` 时等待并取出全部产出（含经验）。输入槽有别的物品、配方不适用、没有燃料时以原因失败。`result: {input, inserted, output, fuel?, fuelAdded?, seconds, smelted?, warning?}`。任务 15 分钟超时。 |
+| `agent.look` | `{agent?, radius?: 16 (4–32), blocks?: [id...]}` | 同步。假玩家自己能看到的（无透视）：`self {blockPos, facing, health, food, standingOn, inWater, light, skyLight, biome}`、`world {timeOfDay, day, raining, thundering}`、`entities`（视线内，近到远：`{id, type, pos, distance, health?, hostile?, targetingAgent?, item?, count?, name?}`，掉落物最多 12 个）、`threats`（实体 id）、`blocks`（至少一面暴露且从眼睛的射线确实能照到的方块，按类型：`{block, visible, nearest: [[x,y,z]...]（最多 6 个）, more?}`；默认报告矿石、原木、床、工作台、熔炉、箱子、木桶、水源、岩浆、沙、砂砾、黏土、甘蔗、小麦、甜浆果；`blocks` 指定时只报告这些）、`around`（东南西北相邻格：`flat` / `step up (...)` / `wall (...)` / `drop N` / `fluid (...)`）。每种方块最多做 256 次射线检测、最多计 64 个，此时带 `more: true`。 |
+| `agent.setReflexes` | `{agent?, autoDefend?, autoEat?, eatBelow?}` | 同步。按名字保存（复活后保留，服务器重启后恢复默认：都开启，`eatBelow` 14）。返回设置。 |
+| `agent.watch` | `{agent?, player?, stop?: false}` | 同步。把真实玩家（默认第一个非假玩家；也可以是另一个假玩家）切换为旁观模式并附身到假玩家视角（原版 `setCamera`，与 `/spectate` 相同），记录原游戏模式和位置。`stop: true` 恢复游戏模式和位置，`result.restored` 表示之前是否在观察。玩家按 Shift 只离开视角，仍是旁观模式，需要 `stop` 恢复。服务器重启后不会自动恢复。返回 `{player, watching, note}`。 |
+
+**反射（reflexes）**：每个 tick 在假玩家自身更新之前执行，仅生存/冒险模式、未睡觉时生效。
+- `autoDefend`：8 格内、视线内、正把假玩家当目标（`Mob.getTarget()`）或 10 秒内打过它的生物（非玩家），选最近的，换上伤害最高的武器，直线靠近（不走向坠落或危险方块）并按冷却攻击；目标死亡计入 `reflexes.kills`。
+- `autoEat`：饱食度 ≤ `eatBelow`，或生命值 ≤ 一半且饱食度 < 20 时，吃无副作用的食物（饱食度 ≤ 6 时也吃有副作用的）。战斗优先，战斗开始时打断进食。
+- 反射在行动时（`reflexes.doing`），假玩家当前的任务暂停（不推进、不计时），反射结束后继续。
 
 寻路细节：只在已加载区块内搜索，最多 30000 个节点、水平 96 格。不进入水、岩浆、火、仙人掌、甜浆果丛、蜘蛛网、细雪等。挖掘时不挖与流体相邻的方块、会下落的方块（沙、砂砾）及其下方、带方块实体的方块、基岩，以及用最佳工具需要超过 5 秒才能挖掉的方块。
 
