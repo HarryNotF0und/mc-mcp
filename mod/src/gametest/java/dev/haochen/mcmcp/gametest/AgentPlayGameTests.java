@@ -141,8 +141,8 @@ public class AgentPlayGameTests implements FabricGameTest {
 				.thenSucceed();
 	}
 
-	@GameTest(template = EMPTY, batch = "agent_play_tunnel", timeoutTicks = 1200)
-	public void tunnelStopsBeforeWaterAndReportsOres(GameTestHelper helper) {
+	@GameTest(template = EMPTY, batch = "agent_play_tunnel", timeoutTicks = 2000)
+	public void tunnelStopsBeforeWaterMinesOresAndMinesThemOnTheWayBack(GameTestHelper helper) {
 		for (int x = 2; x <= 12; x++) {
 			for (int y = 0; y <= 2; y++) {
 				for (int z = 1; z <= 5; z++) {
@@ -150,13 +150,21 @@ public class AgentPlayGameTests implements FabricGameTest {
 				}
 			}
 		}
-		helper.setBlock(new BlockPos(6, 1, 2), Blocks.COAL_ORE);
+		helper.setBlock(new BlockPos(6, 1, 2), Blocks.COAL_ORE);     // in the wall
+		helper.setBlock(new BlockPos(6, 1, 1), Blocks.COAL_ORE);     // the rest of its vein, deeper in
 		helper.setBlock(new BlockPos(10, 1, 4), Blocks.WATER);
+		helper.setBlock(new BlockPos(9, 0, 4), Blocks.DIAMOND_ORE);  // next to the water's cell? no: next to (9,1,4)
+		helper.setBlock(new BlockPos(9, 1, 4), Blocks.STONE);
+		helper.setBlock(new BlockPos(9, 2, 4), Blocks.STONE);
+		helper.setBlock(new BlockPos(10, 0, 4), Blocks.STONE);
 		AgentPlayer a = spawn(helper, "TunnelAgent", new BlockPos(1, 0, 3));
 		a.getInventory().add(new ItemStack(Items.IRON_PICKAXE));
 		JsonObject p = params("TunnelAgent");
 		p.addProperty("direction", "east");
 		p.addProperty("length", 20);
+		JsonObject back = params("TunnelAgent");
+		back.addProperty("direction", "west");
+		back.addProperty("length", 6);
 		int[] job = {start("agent.tunnel", p)};
 		helper.startSequence()
 				.thenWaitUntil(() -> done(helper, job[0]))
@@ -165,9 +173,83 @@ public class AgentPlayGameTests implements FabricGameTest {
 					helper.assertTrue(r.get("steps").getAsInt() == 8 && r.get("stopped").getAsString().contains("water"), "stopped before the water: " + r);
 					helper.assertTrue(a.blockPosition().equals(helper.absolutePos(new BlockPos(9, 0, 3))), "at the end: " + a.blockPosition());
 					helper.assertTrue(helper.getBlockState(new BlockPos(10, 1, 4)).getFluidState().isSource(), "the water stayed put");
-					JsonArray ores = r.getAsJsonArray("oresSeen");
-					helper.assertTrue(ores.size() == 1 && ores.get(0).getAsJsonObject().get("block").getAsString().equals("minecraft:coal_ore"), "ores: " + ores);
+					helper.assertTrue(r.getAsJsonObject("oresMined").get("minecraft:coal_ore").getAsInt() == 2, "mined the coal vein: " + r);
+					helper.assertTrue(r.getAsJsonObject("oresMined").get("minecraft:diamond_ore").getAsInt() == 1, "mined the diamond: " + r);
+					helper.assertTrue(a.getInventory().countItem(Items.COAL) == 2 && a.getInventory().countItem(Items.DIAMOND) == 1, "picked up the drops");
+					// Walking back through the tunnel: an ore that shows up in the wall is mined too.
+					helper.setBlock(new BlockPos(5, 1, 4), Blocks.DIAMOND_ORE);
+					job[0] = start("agent.tunnel", back);
+				})
+				.thenWaitUntil(() -> done(helper, job[0]))
+				.thenExecute(() -> {
+					JsonObject r = result(job[0]);
+					helper.assertBlockNotPresent(Blocks.DIAMOND_ORE, new BlockPos(5, 1, 4));
+					helper.assertTrue(a.getInventory().countItem(Items.DIAMOND) == 2, "second diamond: " + r);
 					despawn("TunnelAgent");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(template = EMPTY, batch = "agent_play_lava_ore", timeoutTicks = 600)
+	public void tunnelLeavesOresNextToLava(GameTestHelper helper) {
+		// Sealed in stone (no water from other tests can flow in); the agent starts in a pocket at (1,1,3).
+		for (int x = 0; x <= 6; x++) {
+			for (int y = 0; y <= 4; y++) {
+				for (int z = 0; z <= 6; z++) {
+					helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+				}
+			}
+		}
+		helper.setBlock(new BlockPos(1, 1, 3), Blocks.AIR);
+		helper.setBlock(new BlockPos(1, 2, 3), Blocks.AIR);
+		helper.setBlock(new BlockPos(3, 2, 2), Blocks.DIAMOND_ORE);
+		helper.setBlock(new BlockPos(3, 2, 1), Blocks.LAVA);
+		AgentPlayer a = spawn(helper, "LavaOreAgent", new BlockPos(1, 1, 3));
+		a.getInventory().add(new ItemStack(Items.IRON_PICKAXE));
+		JsonObject p = params("LavaOreAgent");
+		p.addProperty("direction", "east");
+		p.addProperty("length", 4);
+		int[] job = {start("agent.tunnel", p)};
+		helper.startSequence()
+				.thenWaitUntil(() -> done(helper, job[0]))
+				.thenExecute(() -> {
+					JsonObject r = result(job[0]);
+					helper.assertBlockPresent(Blocks.DIAMOND_ORE, new BlockPos(3, 2, 2));
+					var seen = r.getAsJsonArray("oresSeen");
+					helper.assertTrue(r.get("steps").getAsInt() == 4 && seen.size() == 1
+							&& seen.get(0).getAsJsonObject().get("left").getAsString().contains("lava"), "reported: " + r);
+					despawn("LavaOreAgent");
+				})
+				.thenSucceed();
+	}
+
+	@GameTest(template = EMPTY, batch = "agent_play_up_ore", timeoutTicks = 1200)
+	public void upStaircaseMinesDiamondsItPasses(GameTestHelper helper) {
+		// A solid hill; the staircase goes up east from (1,0,3). Diamonds beside the steps.
+		for (int x = 2; x <= 7; x++) {
+			for (int y = 0; y <= 6; y++) {
+				for (int z = 1; z <= 5; z++) {
+					helper.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+				}
+			}
+		}
+		helper.setBlock(new BlockPos(3, 2, 4), Blocks.DIAMOND_ORE); // beside the head of the 2nd step
+		helper.setBlock(new BlockPos(4, 4, 3), Blocks.DIAMOND_ORE); // in the ceiling of a later step
+		AgentPlayer a = spawn(helper, "UpOreAgent", new BlockPos(1, 0, 3));
+		a.getInventory().add(new ItemStack(Items.IRON_PICKAXE));
+		JsonObject p = params("UpOreAgent");
+		p.addProperty("direction", "east");
+		p.addProperty("length", 4);
+		p.addProperty("mode", "up");
+		int[] job = {start("agent.tunnel", p)};
+		helper.startSequence()
+				.thenWaitUntil(() -> done(helper, job[0]))
+				.thenExecute(() -> {
+					JsonObject r = result(job[0]);
+					helper.assertBlockNotPresent(Blocks.DIAMOND_ORE, new BlockPos(3, 2, 4));
+					helper.assertBlockNotPresent(Blocks.DIAMOND_ORE, new BlockPos(4, 4, 3));
+					helper.assertTrue(a.getInventory().countItem(Items.DIAMOND) == 2, "both diamonds picked up: " + r);
+					despawn("UpOreAgent");
 				})
 				.thenSucceed();
 	}

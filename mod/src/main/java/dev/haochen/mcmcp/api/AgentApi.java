@@ -221,7 +221,7 @@ public final class AgentApi {
 			}
 			int length = Math.max(1, Math.min(64, Params.integer(p, "length", 8)));
 			return start(a, "agent.tunnel", "tunnel " + mode.name().toLowerCase(java.util.Locale.ROOT) + " " + length + " " + dir.getName(),
-					new dev.haochen.mcmcp.agent.TunnelTask(a, dir, length, mode, Params.bool(p, "fill", true)), 30 + length * 20);
+					new dev.haochen.mcmcp.agent.TunnelTask(a, dir, length, mode, Params.bool(p, "fill", true), Params.bool(p, "mineOres", true)), 60 + length * 30);
 		});
 		d.onMainThread("agent.useItem", (server, p) -> {
 			AgentPlayer a = agent(p);

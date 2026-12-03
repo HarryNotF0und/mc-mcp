@@ -176,7 +176,7 @@ b.keepExisting(true); // 之后只写入空气/可替换方块（需新版）
 - **采集**：`agent_gather` 的半径在洞穴里保持小（≤ 24），找稀有矿时先用 `agent_look` 看到再挖；它会挖到够不着的掉落物旁边去捡，跳过岩浆旁的矿，一个目标 30 秒拿不到就连同周围一起放弃。
 - **右键使用（`agent_use_item`）**：锄地 `{"item":"minecraft:wooden_hoe","pos":[泥土]}`（上方要是空气）；桶装水 `{"item":"minecraft:bucket","pos":[水源]}`；倒水 `{"item":"minecraft:water_bucket","pos":[目标格下面的方块],"face":"up"}`；喂动物 / 繁殖 `{"item":"minecraft:wheat","entity":"minecraft:cow"}` 对两只各用一次（猪用胡萝卜，鸡用种子）；打火石点下界门 `{"item":"minecraft:flint_and_steel","pos":[框底的黑曜石],"face":"up"}`。种田流程：锄地 → 对耕地用种子 `face:"up"` → 骨粉或等待。结果里 `blocks.before/after` 能确认是否生效；失败时有提示。
 - **放方块**：`agent_place_block` / `agent_build` 像玩家一样右键放置，床和门两格一起放（只给床尾 / 下半即可），火把下面没东西时自动挂墙；门、床、火把需要旁边有实心方块可依附。
-- **挖矿与隧道**：直线挖掘用 `agent_tunnel {"direction":"north","length":20,"mode":"down"}`（阶梯下矿）或 `mode:"level"`（水平找矿），比 `agent_goto dig` 快且不绕路；遇到水 / 岩浆前会停下并在 `stopped` 里说明，`oresSeen` 列出隧道壁上的矿（用 `agent_mine` 挖）。地面有洞时用背包里的圆石 / 泥土填，带上一组。
+- **挖矿与隧道**：直线挖掘用 `agent_tunnel {"direction":"north","length":20,"mode":"down"}`（阶梯下矿）或 `mode:"level"`（水平找矿），比 `agent_goto dig` 快且不绕路；遇到水 / 岩浆前会停下并在 `stopped` 里说明，它会顺手挖掉隧道旁边的矿（含矿脉、往回走旧隧道时也挖）并捡起掉落物，`oresMined` 是挖到的；`oresSeen` 是留下的矿和原因（挨着岩浆 / 水、镐不够好、够不着），需要时自己处理（例如先用方块堵住岩浆再 `agent_mine`）。地面有洞时用背包里的圆石 / 泥土填，带上一组。
 - **建房**：坡地上 `agent_build` 加 `fillBelow:"minecraft:cobblestone"` 补地基（计入材料）；室内有凸起地形时加 `clearAir:true`（蓝图需包含空气）。
 - **水**：寻路可以涉过浅水、在深水表面游过去；头不会进水，不潜水。
 - **回血与危险**：受伤且饱食度 < 18 时反射会吃东西（饱食度 ≥ 18 才自然回血），身上要带食物。苦力怕点燃时反射会跑开；打不到的骷髅会让它退到看不见的地方，之后自己换路线或挖进墙里。

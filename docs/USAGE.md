@@ -277,7 +277,7 @@ The bridge also offers a **`build_assistant`** prompt (a recommended workflow) a
 | `agent_collect` | Pick up dropped items nearby |
 | `agent_place_block` | Place a block from the inventory like a player (beds and doors whole, torches on walls) |
 | `agent_use_item` | Right-click with an item: till with a hoe, scoop/pour water, feed and breed animals, light fires... |
-| `agent_tunnel` | Dig a straight tunnel or a staircase down/up; stops before water or lava, lists ores seen |
+| `agent_tunnel` | Dig a straight tunnel or a staircase down/up; mines ores it passes, stops before water or lava |
 | `agent_craft` | Craft from the inventory |
 | `agent_equip` | Hold an item or wear armor |
 | `agent_gather` | Get N of an item by itself |

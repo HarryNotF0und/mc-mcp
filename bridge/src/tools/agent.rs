@@ -358,6 +358,9 @@ pub struct TunnelArgs {
     /// Fill holes in the floor with cobblestone, dirt and the like from the inventory (default true).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<bool>,
+    /// Mine ores next to the tunnel (and their veins, within reach) and pick up the drops (default true).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mine_ores: Option<bool>,
     /// Seconds to wait for the job before returning a still-running job (default 60, max 600).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_seconds: Option<u64>,
@@ -534,9 +537,11 @@ happened. Example: {\"item\":\"minecraft:wooden_hoe\",\"pos\":[10,63,5]}")]
 
     #[tool(description = "Survival agent: dig a straight tunnel (1 wide, 2 high) or a staircase down/up from where \
 it stands, like a player: breaks each step with the best tool, fills holes in the floor from the inventory and \
-walks on. Much faster than agent_goto with dig for straight lines. Stops early (not an error) before opening into \
+walks on. Mines the ores next to the tunnel as it passes (also when walking back through a tunnel already \
+dug), following veins within reach, and picks up the drops; ores next to water or lava or needing a better \
+pickaxe are left. Much faster than agent_goto with dig for straight lines. Stops early (not an error) before opening into \
 water or lava or at a hole it cannot fill, with `stopped` saying why. Returns steps, blocks dug, the end position \
-and oresSeen (ores in the tunnel walls, with positions, for agent_mine). Example: \
+oresMined, and oresSeen (ores still in the walls, with positions and why each was left). Example: \
 {\"direction\":\"north\",\"length\":20,\"mode\":\"down\"}")]
     async fn agent_tunnel(&self, Parameters(args): Parameters<TunnelArgs>) -> Result<CallToolResult, ErrorData> {
         let (v, wait) = split_wait(params(&args));
