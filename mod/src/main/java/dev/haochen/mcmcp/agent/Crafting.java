@@ -41,6 +41,7 @@ public final class Crafting {
 		}
 		boolean table = tableNearby(agent);
 		int made = 0, crafts = 0;
+		java.util.Map<Item, Integer> used = new java.util.LinkedHashMap<>();
 		String lastProblem = null;
 		while (made < count) {
 			boolean any = false;
@@ -56,6 +57,7 @@ public final class Crafting {
 					continue;
 				}
 				for (int slot : slots) {
+					used.merge(agent.getInventory().getItem(slot).getItem(), 1, Integer::sum);
 					agent.getInventory().getItem(slot).shrink(1);
 				}
 				ItemStack out = recipe.getResultItem(server.registryAccess()).copy();
@@ -76,6 +78,9 @@ public final class Crafting {
 			data.add("inventory", Inventories.summary(agent.getInventory()));
 			throw new RpcException(RpcException.INVALID_PARAMS, "cannot craft " + Inventories.id(item) + ": " + lastProblem, data);
 		}
+		agent.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+		agent.activity(net.minecraft.network.chat.Component.translatable(table ? "mcmcp.activity.crafted_table" : "mcmcp.activity.crafted",
+				AgentView.items(item, made), AgentView.items(used)).withStyle(net.minecraft.ChatFormatting.YELLOW));
 		JsonObject o = new JsonObject();
 		o.addProperty("item", Inventories.id(item));
 		o.addProperty("crafted", made);

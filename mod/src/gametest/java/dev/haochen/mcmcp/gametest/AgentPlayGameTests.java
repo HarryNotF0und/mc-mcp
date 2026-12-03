@@ -256,6 +256,32 @@ public class AgentPlayGameTests implements FabricGameTest {
 				.thenSucceed();
 	}
 
+	@GameTest(template = EMPTY, batch = "agent_play_view", timeoutTicks = 200)
+	public void spectatorViewCarriesInventoryAndCraftingFeed(GameTestHelper helper) {
+		AgentPlayer a = spawn(helper, "ViewAgent", new BlockPos(1, 0, 1));
+		a.getInventory().add(new ItemStack(Items.OAK_LOG, 2));
+		JsonObject craft = params("ViewAgent");
+		craft.addProperty("item", "minecraft:oak_planks");
+		craft.addProperty("count", 4);
+		AgentApiAccess.call("agent.craft", craft);
+		var acts = a.activity(12);
+		var last = acts.get(acts.size() - 1).text();
+		helper.assertTrue(last.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+				&& t.getKey().equals("mcmcp.activity.crafted"), "crafting shows in the feed: " + last);
+		// The payload survives the network codec.
+		var items = new java.util.ArrayList<ItemStack>(a.getInventory().items);
+		var payload = new dev.haochen.mcmcp.agent.AgentView.Payload(a.getId(), "ViewAgent", 20, 20, 20, 0, items, "", acts);
+		var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), helper.getLevel().registryAccess());
+		dev.haochen.mcmcp.agent.AgentView.Payload.CODEC.encode(buf, payload);
+		var back = dev.haochen.mcmcp.agent.AgentView.Payload.CODEC.decode(buf);
+		helper.assertTrue(back.items().size() == 36, "36 slots");
+		helper.assertTrue(back.items().stream().anyMatch(st -> st.is(Items.OAK_PLANKS) && st.getCount() == 4), "planks: " + back.items());
+		helper.assertTrue(back.activity().size() == acts.size() && back.activity().get(acts.size() - 1).text().getString().equals(last.getString()),
+				"feed: " + back.activity());
+		despawn("ViewAgent");
+		helper.succeed();
+	}
+
 	private static JsonObject use(String agent, String item, BlockPos pos, GameTestHelper helper) {
 		JsonObject p = params(agent);
 		p.addProperty("item", item);

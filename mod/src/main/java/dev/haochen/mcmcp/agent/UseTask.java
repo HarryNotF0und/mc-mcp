@@ -122,6 +122,12 @@ public final class UseTask extends AgentTask {
 		agent.swing(InteractionHand.MAIN_HAND);
 		result.addProperty("outcome", r.consumesAction() ? "done" : "nothing happened");
 		result.add("heldAfter", stack(agent.getMainHandItem()));
+		if (r.consumesAction()) {
+			agent.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.used",
+					before.isEmpty() ? net.minecraft.network.chat.Component.translatable("mcmcp.activity.empty_hand") : before.getHoverName(),
+					entity != null ? entity.getName() : pos != null ? agent.serverLevel().getBlockState(pos).getBlock().getName()
+							: net.minecraft.network.chat.Component.translatable("mcmcp.activity.air")));
+		}
 		if (!r.consumesAction()) {
 			throw new Failure("nothing happened using " + (before.isEmpty() ? "an empty hand" : Inventories.id(before.getItem()))
 					+ (entity != null ? " on the " + type(entity) : pos != null ? " on " + Blocks.id(agent.serverLevel().getBlockState(pos))

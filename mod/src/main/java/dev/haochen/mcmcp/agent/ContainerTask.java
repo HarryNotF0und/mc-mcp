@@ -58,6 +58,12 @@ public final class ContainerTask extends AgentTask {
 		}
 		if (action != Action.LIST) {
 			result.add("moved", moved);
+			java.util.Map<Item, Integer> counts = new java.util.LinkedHashMap<>();
+			moved.entrySet().forEach(e -> counts.put(Inventories.item(e.getKey()), e.getValue().getAsInt()));
+			if (!counts.isEmpty()) {
+				agent.activity(net.minecraft.network.chat.Component.translatable(action == Action.DEPOSIT ? "mcmcp.activity.deposited" : "mcmcp.activity.withdrew",
+						AgentView.items(counts), agent.serverLevel().getBlockState(pos).getBlock().getName()));
+			}
 		}
 		result.addProperty("container", Blocks.id(agent.serverLevel().getBlockState(pos)));
 		result.add("contents", Containers.contents(c));

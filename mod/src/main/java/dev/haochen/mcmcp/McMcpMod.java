@@ -38,11 +38,13 @@ public class McMcpMod implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		dev.haochen.mcmcp.agent.AgentView.register();
 		ServerLifecycleEvents.SERVER_STARTED.register(McMcpMod::onServerStarted);
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> onServerStopping());
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
 			if (services != null) {
 				services.jobs().tick(server);
+				dev.haochen.mcmcp.agent.AgentView.tick(server, services.agents());
 			}
 		});
 	}

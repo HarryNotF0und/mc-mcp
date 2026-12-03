@@ -74,10 +74,15 @@ A fake player (the **agent**) joins the game and acts like a real player, withou
 It takes damage and can die. Every failure comes with a reason ("no path", "stuck", "died",
 "needs a better tool", "can only sleep at night", ...).
 
-**Watch it play**: *"Let me watch the agent"* → `agent_watch` puts you in spectator mode looking
+**Watch it play**: *"Let me watch the agent"* → `agent_watch` (or vanilla `/spectate <agent>`) puts you in spectator mode looking
 through the agent's eyes. Shift leaves the view; *"stop watching"* (`agent_watch` with `stop`)
 gives you back your game mode and position. While you watch, the agent can sleep through the
 night on its own (spectators don't count for sleeping).
+While watching, the screen shows the agent's hotbar (selected slot), offhand, health and food at the bottom, its
+whole inventory and armor on the right (press **I** to hide or show; rebindable under Controls → MC-MCP), and at the
+top left what job it is doing plus a feed of what it just did: crafting with the ingredients used, chests and
+furnaces, equipment, right-click uses, and inventory changes such as "+4 Oak Planks −1 Oak Log". This needs the mod
+on your client (it is, in single player).
 
 ### Safety
 - The mod only listens on `127.0.0.1` and requires a random token.

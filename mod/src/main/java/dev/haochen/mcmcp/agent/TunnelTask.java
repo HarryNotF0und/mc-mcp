@@ -40,7 +40,7 @@ public final class TunnelTask extends AgentTask {
 	private BlockPos next;
 	private Miner miner;
 	private GotoTask walk;
-	private int steps, dug, filled, retries;
+	private int steps, dug, filled, retries, walkRetries;
 
 	public TunnelTask(AgentPlayer agent, Direction dir, int length, Mode mode, boolean fill) {
 		super(agent);
@@ -54,9 +54,20 @@ public final class TunnelTask extends AgentTask {
 	public Status tick() {
 		var level = agent.serverLevel();
 		if (walk != null) {
-			if (walk.tick() == Status.RUNNING) {
+			try {
+				if (walk.tick() == Status.RUNNING) {
+					return Status.RUNNING;
+				}
+			} catch (Failure f) {
+				// Snagged on a block edge in the narrow tunnel: back to the cell centre and try again.
+				if (++walkRetries > 3) {
+					return finish("could not walk into " + next.toShortString() + ": " + f.getMessage());
+				}
+				agent.stop();
+				walk = new GotoTask(agent, Pathfinder.near(next, 0.5), next.toShortString(), false);
 				return Status.RUNNING;
 			}
+			walkRetries = 0;
 			walk = null;
 			next = null;
 			steps++;

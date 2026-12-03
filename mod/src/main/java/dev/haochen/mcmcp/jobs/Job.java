@@ -81,6 +81,10 @@ public abstract class Job {
 		return state;
 	}
 
+	public @Nullable String error() {
+		return error;
+	}
+
 	void markStarted() {
 		state = State.RUNNING;
 		startedAt = System.currentTimeMillis();

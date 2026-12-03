@@ -1,0 +1,20 @@
+{
+  "key.categories.mcmcp": "MC-MCP",
+  "key.mcmcp.agent_inventory": "Show the watched agent's inventory",
+  "mcmcp.hud.watching": "Watching %s",
+  "mcmcp.hud.job": "Doing: %s",
+  "mcmcp.hud.idle": "Idle",
+  "mcmcp.hud.food": "Food %s/20",
+  "mcmcp.hud.inventory": "Inventory (%s hides)",
+  "mcmcp.activity.job_started": "▶ %s",
+  "mcmcp.activity.job_done": "✔ %s",
+  "mcmcp.activity.job_failed": "✘ %s: %s",
+  "mcmcp.activity.crafted": "Crafted %s from %s",
+  "mcmcp.activity.crafted_table": "Crafted %s at the crafting table from %s",
+  "mcmcp.activity.deposited": "Put %s into the %s",
+  "mcmcp.activity.withdrew": "Took %s from the %s",
+  "mcmcp.activity.equipped": "Equipped %s (%s)",
+  "mcmcp.activity.used": "Used %s on %s",
+  "mcmcp.activity.empty_hand": "an empty hand",
+  "mcmcp.activity.air": "the air"
+}

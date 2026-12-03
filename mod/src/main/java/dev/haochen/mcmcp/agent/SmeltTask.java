@@ -149,6 +149,13 @@ public final class SmeltTask extends AgentTask {
 			}
 		}
 		int moved = move(inv, input, n, IN);
+		java.util.Map<Item, Integer> put = new java.util.LinkedHashMap<>();
+		put.put(input, moved);
+		if (fuel != null && fuelAdded > 0) {
+			put.merge(fuel, fuelAdded, Integer::sum);
+		}
+		agent.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.deposited", AgentView.items(put),
+				level.getBlockState(pos).getBlock().getName()));
 		agent.lookAt(pos);
 		agent.swing(InteractionHand.MAIN_HAND);
 		expected = f.getItem(IN).getCount() * result1.getCount();
@@ -243,12 +250,15 @@ public final class SmeltTask extends AgentTask {
 		}
 		boolean expectedItem = out.is(output);
 		int before = out.getCount();
+		Item outItem = out.getItem();
 		agent.getInventory().add(out);
 		int n = before - out.getCount();
 		if (out.isEmpty()) {
 			furnace.setItem(OUT, ItemStack.EMPTY);
 		}
 		if (n > 0) {
+			agent.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.withdrew", AgentView.items(outItem, n),
+					agent.serverLevel().getBlockState(pos).getBlock().getName()));
 			furnace.awardUsedRecipesAndPopExperience(agent);
 			furnace.setChanged();
 			if (expectedItem) {

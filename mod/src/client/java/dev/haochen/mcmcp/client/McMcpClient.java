@@ -7,5 +7,6 @@ public class McMcpClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		McMcpMod.setViewHook(new ScreenshotRenderer());
+		AgentHud.init();
 	}
 }

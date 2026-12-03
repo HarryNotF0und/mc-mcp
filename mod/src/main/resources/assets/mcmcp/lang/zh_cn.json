@@ -1,0 +1,20 @@
+{
+  "key.categories.mcmcp": "MC-MCP",
+  "key.mcmcp.agent_inventory": "显示正在观看的假人的背包",
+  "mcmcp.hud.watching": "正在观看 %s",
+  "mcmcp.hud.job": "正在做：%s",
+  "mcmcp.hud.idle": "空闲",
+  "mcmcp.hud.food": "饱食 %s/20",
+  "mcmcp.hud.inventory": "背包（%s 隐藏）",
+  "mcmcp.activity.job_started": "▶ %s",
+  "mcmcp.activity.job_done": "✔ %s",
+  "mcmcp.activity.job_failed": "✘ %s：%s",
+  "mcmcp.activity.crafted": "合成了 %s（用了 %s）",
+  "mcmcp.activity.crafted_table": "在工作台合成了 %s（用了 %s）",
+  "mcmcp.activity.deposited": "放入%2$s：%1$s",
+  "mcmcp.activity.withdrew": "从%2$s取出：%1$s",
+  "mcmcp.activity.equipped": "装备 %s（%s）",
+  "mcmcp.activity.used": "对%2$s使用了%1$s",
+  "mcmcp.activity.empty_hand": "空手",
+  "mcmcp.activity.air": "空气"
+}

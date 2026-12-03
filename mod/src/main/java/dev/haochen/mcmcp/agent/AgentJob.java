@@ -17,6 +17,7 @@ public final class AgentJob extends Job {
 	private int ticks;
 	private boolean complete;
 	private final long eventsFrom;
+	private final String description;
 
 	public AgentJob(AgentManager manager, AgentPlayer agent, String kind, String description, AgentTask task, int maxTicks) {
 		super(kind, agent.getGameProfile().getName() + ": " + description, 0);
@@ -25,6 +26,15 @@ public final class AgentJob extends Job {
 		this.task = task;
 		this.maxTicks = maxTicks;
 		this.eventsFrom = agent.eventSeq();
+		this.description = description;
+		agent.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.job_started", description)
+				.withStyle(net.minecraft.ChatFormatting.AQUA));
+	}
+
+	/** What it is doing, for spectators: the description and the current step if the task reports one. */
+	public String label() {
+		var r = task.result();
+		return r.has("step") ? description + " — " + r.get("step").getAsString() : description;
 	}
 
 	@Override
@@ -83,6 +93,13 @@ public final class AgentJob extends Job {
 	@Override
 	protected void onFinished() {
 		manager.finished(agent, this);
+		if (state() == State.DONE) {
+			agent.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.job_done", description)
+					.withStyle(net.minecraft.ChatFormatting.GREEN));
+		} else {
+			agent.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.job_failed", description,
+					error() == null ? state().id() : error()).withStyle(net.minecraft.ChatFormatting.RED));
+		}
 	}
 
 	@Override

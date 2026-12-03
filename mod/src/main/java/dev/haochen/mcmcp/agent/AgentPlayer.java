@@ -124,6 +124,23 @@ public final class AgentPlayer extends ServerPlayer {
 
 	// ---- what happened ----
 
+	private final java.util.ArrayDeque<AgentView.Activity> activity = new java.util.ArrayDeque<>();
+	private long activitySeq;
+
+	/** A line for players watching the agent (what it is doing: crafting, chests...). */
+	public void activity(net.minecraft.network.chat.Component text) {
+		if (activity.size() >= 24) {
+			activity.removeFirst();
+		}
+		activity.addLast(new AgentView.Activity(++activitySeq, text));
+	}
+
+	/** The last {@code max} activity lines, oldest first. */
+	public java.util.List<AgentView.Activity> activity(int max) {
+		var list = new java.util.ArrayList<>(activity);
+		return list.subList(Math.max(0, list.size() - max), list.size());
+	}
+
 	public void event(String text) {
 		long now = serverLevel().getGameTime();
 		Event last = events.peekLast();
@@ -135,6 +152,7 @@ public final class AgentPlayer extends ServerPlayer {
 			events.removeFirst();
 		}
 		events.addLast(new Event(++eventSeq, now, text));
+		activity(net.minecraft.network.chat.Component.literal(text).withStyle(net.minecraft.ChatFormatting.GRAY));
 	}
 
 	public long eventSeq() {

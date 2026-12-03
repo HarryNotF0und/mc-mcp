@@ -384,6 +384,7 @@ public final class AgentApi {
 			a.setItemSlot(slot, stack);
 			inv.items.set(from, old);
 		}
+		a.activity(net.minecraft.network.chat.Component.translatable("mcmcp.activity.equipped", item.getDescription(), slotName));
 		return agents().state(a);
 	}
 
