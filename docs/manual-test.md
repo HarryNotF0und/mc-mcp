@@ -115,3 +115,11 @@
 - [ ] `agent_attack {"target":"minecraft:cow","count":2}` 在真实草原上完成并拾取牛肉；`agent_smelt` 烤熟。
 - [ ] 公平模式长流程：只用 `agent_*` 工具，从空背包到铁镐，并在第一个夜晚睡觉。
 
+## 实机生存反馈修正（D35）
+
+- [ ] 自动化：`AgentFeedbackGameTests` 通过：被尸壳打死的任务错误含 `minecraft:husk`，`agent_state.lastDeath.cause` 为 `mob`，死亡时其他调用报 "is dead"，同名复活成功；站在 5 格高石柱上的尸壳（看得见打不着）会被放弃、原任务完成；有门的墙：开门通过、门仍在且关上；向下挖掉进 3 格高的空洞；从 6 格高的树叶堆上不挖就下到地面；穿上的护腿不在背包列表里；耐久 1 的石镐用坏有事件；非 `agent_watch` 开始的旁观也能恢复。
+- [ ] 实机：让假玩家死一次（例如夜里不给武器），`agent_spawn` 原名复活；`agent_state.lastDeath` 说明死因。
+- [ ] 实机：有木门的房子，`agent_goto` 进出不挖门。
+- [ ] 实机：从地表 `agent_goto {"pos":[x,-40,z],"dig":true}` 一次到达（可能是 running，跟进 job_status）。
+- [ ] 实机：在树冠上 `agent_spawn` 后 `agent_goto` 地面。
+- [ ] 实机：洞穴里 `agent_gather` 铁矿，`unreachableItems` 明显减少。

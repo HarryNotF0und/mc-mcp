@@ -165,13 +165,16 @@ b.keepExisting(true); // 之后只写入空气/可替换方块（需新版）
 
 - 工具：`agent_spawn` / `agent_despawn` / `agent_state`，移动与采集 `agent_goto`（`dig:true` 可挖穿）、`agent_mine`、`agent_collect`、`agent_gather`，制作 `agent_craft`、`agent_equip`、`agent_place_block`、`agent_build`，生存 `agent_attack`、`agent_eat`、`agent_sleep`、`agent_container`、`agent_smelt`，感知 `agent_look`，设置 `agent_reflexes`，观看 `agent_watch`。
 - **公平模式**：用户说"自己玩生存""不要作弊"时，只用 `agent_look` 和 `agent_state` 了解世界，不用 `get_area_summary`、`get_layer_slices`、`get_block`、`analyze_build_site`、`find_flat_area` 等上帝视角工具，也不用任何建造/填充工具。`agent_look` 只报告视线内的实体和至少一面暴露、射线能照到的方块；想找某种方块就走到别处再看，或传 `blocks:[...]` 只找那几种。
-- **反射**：默认开启。被生物攻击时自动反击，饥饿（饱食度 ≤ 14）时自动吃东西。反射行动时当前任务暂停、不计时，结束后继续；`agent_state.reflexes.doing` 显示正在做什么。任务看起来卡住时先看这里。
-- **夜晚与生存循环**：常看 `agent_look.world.timeOfDay`（12542 之后为夜）和 `threats`。天黑前回到床边 `agent_sleep`，或躲进挖出的封闭空间；血少（< 10）时先吃东西、远离怪物再继续。死亡后任务失败并给出死因，`agent_spawn` 复活（背包掉落在死亡处，需要去捡）。
+- **反射**：默认开启。被生物攻击时自动反击，饥饿（饱食度 ≤ 14）时自动吃东西。反射行动时当前任务暂停、不计时，结束后继续；`agent_state.reflexes.doing` 显示正在做什么。打不到的怪（视线外 2 秒、8 秒打不着）会自动放弃（`reflexes.lastGaveUp`），不需要再关反射。血量 ≤ 6 且附近有怪时任务会以 "health is low" 停止，先处理危险再继续。
+- **出了什么事**：`agent_state.recentEvents` 和任务结果里的 `events` 记录受伤来源、工具用坏、战斗、进食、死亡；任务失败、物品突然消失或血量下降时先看这里，不要猜。
+- **夜晚与生存循环**：常看 `agent_look.world.timeOfDay`（12542 之后为夜）和 `threats`。天黑前回到床边 `agent_sleep`，或躲进挖出的封闭空间；血少（< 10）时先吃东西、远离怪物再继续。死亡后任务失败并给出死因（`agent_state.lastDeath`：`cause`、`by`、`pos`），`agent_spawn` 用原名复活（睡过床就回到床边；背包掉落在死亡处，5 分钟内去捡）。不要改用新名字。
 - **战斗**：`agent_attack` 默认打最近的敌对生物；打猎用 `target:"minecraft:cow"` 等，结束后自动捡掉落物。只会近战，先做剑（或斧）。苦力怕点燃时它会后退。不会攻击玩家。
 - **食物**：`agent_eat` 只挑没有副作用的食物；要吃腐肉等需指定 `item`。生肉用 `agent_smelt`（熔炉或烟熏炉）烤熟更好。
 - **熔炉与箱子**：`agent_smelt` 自动放入刚好够用的燃料（优先煤/木炭，其次木头类；不会烧工具），默认等待并取出产出；输入槽被别的东西占着时先 `agent_container` 取出。`agent_container` 的 `deposit` + `all:true` 会保留工具、武器、盔甲和食物。
 - **让用户观看**：用户想看假玩家玩时用 `agent_watch`（用户变成旁观模式、附身到假玩家视角）。结束时一定 `agent_watch {"stop":true}` 恢复用户的游戏模式和位置，并告诉用户 Shift 只会离开视角、不会恢复游戏模式。不要在用户没要求时切换其游戏模式。
-- 长任务（`agent_gather`、`agent_smelt`、`agent_sleep`）可能返回 `running`；用 `job_status` 跟进，不要重复提交同一个动作。
+- **移动**：`agent_goto` 会开门（不会挖门）、穿过树叶、按血量决定能跳下多高（满血 8 格）；目标太远时分段接近。下矿或去洞穴用 `dig:true`，它会向下挖并可直接掉进下面的洞穴，不必手动每次降 5 格。失败信息里的 "closest reachable" 是它能到的最近位置。
+- **采集**：`agent_gather` 的半径在洞穴里保持小（≤ 24），找稀有矿时先用 `agent_look` 看到再挖；它会挖到够不着的掉落物旁边去捡，跳过岩浆旁的矿，一个目标 30 秒拿不到就连同周围一起放弃。
+- 长任务（`agent_gather`、`agent_smelt`、`agent_sleep`）可能返回 `running`；用 `job_status` 跟进（`result.step`、`events`、`agentHealth`），不要重复提交同一个动作。
 
 ## 错误处理与报告
 

@@ -22,24 +22,37 @@ public final class Reflexes {
 		public boolean autoEat = true;
 		/** Eat when the food level is at or below this (0-19). */
 		public int eatBelow = 14;
+		/** A running job stops when health is at or below this while hostile mobs are close (0 = never). */
+		public int stopJobsBelowHealth = 6;
 
 		public JsonObject toJson() {
 			JsonObject o = new JsonObject();
 			o.addProperty("autoDefend", autoDefend);
 			o.addProperty("autoEat", autoEat);
 			o.addProperty("eatBelow", eatBelow);
+			o.addProperty("stopJobsBelowHealth", stopJobsBelowHealth);
 			return o;
 		}
 	}
 
 	/** How far a mob can be for the agent to go after it. */
 	private static final double DEFEND_RANGE = 8;
+	/** Give up on a mob after this long out of sight, or this long without hurting it. */
+	private static final int LOST_SIGHT_TICKS = 40;
+	private static final int NO_PROGRESS_TICKS = 160;
+	/** A mob given up on is ignored this long (unless it hurts the agent again). */
+	private static final int IGNORE_TICKS = 600;
 
 	private final Settings settings;
 	@Nullable
 	private LivingEntity fighting;
 	private boolean eating;
 	private int kills;
+	private int outOfSight;
+	private int sinceProgress;
+	private float targetHealth;
+	private final java.util.Map<Integer, Long> ignored = new java.util.HashMap<>();
+	private String lastGaveUp;
 
 	public Reflexes(Settings settings) {
 		this.settings = settings;
@@ -64,6 +77,9 @@ public final class Reflexes {
 		if (kills > 0) {
 			o.addProperty("kills", kills);
 		}
+		if (lastGaveUp != null) {
+			o.addProperty("lastGaveUp", lastGaveUp);
+		}
 		return o;
 	}
 
@@ -84,7 +100,11 @@ public final class Reflexes {
 			if (food >= 0) {
 				agent.zza = 0;
 				agent.xxa = 0;
+				String what = Inventories.id(agent.getInventory().items.get(food).getItem());
 				eating = Food.start(agent, food);
+				if (eating) {
+					agent.event("eating " + what + " (reflex, food was " + agent.getFoodData().getFoodLevel() + ")");
+				}
 			}
 		}
 	}
@@ -96,24 +116,52 @@ public final class Reflexes {
 
 	private void defend(AgentPlayer agent) {
 		if (!settings.autoDefend) {
-			fighting = null;
+			stopFighting(agent);
 			return;
 		}
-		if (fighting != null && (!fighting.isAlive() || fighting.distanceTo(agent) > DEFEND_RANGE + 4)) {
-			if (!fighting.isAlive()) {
+		long now = agent.serverLevel().getGameTime();
+		if (fighting != null) {
+			String giveUp = null;
+			if (fighting.isDeadOrDying()) {
 				kills++;
+				agent.event("killed " + BuiltInRegistries.ENTITY_TYPE.getKey(fighting.getType()) + " (reflex)");
+			} else if (!fighting.isAlive() || fighting.level() != agent.level() || fighting.distanceTo(agent) > DEFEND_RANGE + 4) {
+				giveUp = "out of range";
+			} else {
+				outOfSight = agent.hasLineOfSight(fighting) ? 0 : outOfSight + 1;
+				if (fighting.getHealth() < targetHealth || Combat.inReach(agent, fighting)) {
+					sinceProgress = 0;
+				} else {
+					sinceProgress++;
+				}
+				targetHealth = Math.min(targetHealth, fighting.getHealth());
+				if (outOfSight > LOST_SIGHT_TICKS) {
+					giveUp = "lost sight";
+				} else if (sinceProgress > NO_PROGRESS_TICKS) {
+					giveUp = "cannot get at it";
+				}
 			}
-			fighting = null;
-			agent.zza = 0;
-			agent.setJumping(false);
+			if (giveUp != null) {
+				lastGaveUp = BuiltInRegistries.ENTITY_TYPE.getKey(fighting.getType()) + ": " + giveUp;
+				agent.event("stopped fighting " + lastGaveUp);
+				ignored.put(fighting.getId(), now + IGNORE_TICKS);
+			}
+			if (fighting.isDeadOrDying() || giveUp != null) {
+				stopFighting(agent);
+			}
 		}
 		if (fighting == null) {
+			ignored.values().removeIf(until -> until < now);
 			fighting = agent.serverLevel().getEntitiesOfClass(LivingEntity.class, agent.getBoundingBox().inflate(DEFEND_RANGE),
-							e -> Combat.threatens(agent, e) && agent.hasLineOfSight(e))
+							e -> Combat.threatens(agent, e) && agent.hasLineOfSight(e) && !ignoredNow(agent, e))
 					.stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(agent))).orElse(null);
 			if (fighting == null) {
 				return;
 			}
+			outOfSight = 0;
+			sinceProgress = 0;
+			targetHealth = fighting.getHealth();
+			agent.event("fighting " + BuiltInRegistries.ENTITY_TYPE.getKey(fighting.getType()) + " (reflex)");
 			if (agent.isUsingItem()) {
 				agent.releaseUsingItem();
 				eating = false;
@@ -121,6 +169,34 @@ public final class Reflexes {
 			Combat.holdBestWeapon(agent);
 		}
 		fight(agent, fighting);
+	}
+
+	/** Ignored, unless it hit the agent in the last second (then it is clearly reachable). */
+	private boolean ignoredNow(AgentPlayer agent, LivingEntity e) {
+		Long until = ignored.get(e.getId());
+		if (until == null) {
+			return false;
+		}
+		boolean justHit = agent.getLastHurtByMob() == e && agent.tickCount - agent.getLastHurtByMobTimestamp() < 20;
+		if (justHit) {
+			ignored.remove(e.getId());
+		}
+		return !justHit;
+	}
+
+	private void stopFighting(AgentPlayer agent) {
+		if (fighting != null) {
+			agent.zza = 0;
+			agent.setJumping(false);
+		}
+		fighting = null;
+	}
+
+	/** Hostile or attacking mobs within 6 blocks that can see the agent. */
+	public static int threatCount(AgentPlayer agent) {
+		return agent.serverLevel().getEntitiesOfClass(LivingEntity.class, agent.getBoundingBox().inflate(6),
+				e -> e.isAlive() && (Combat.threatens(agent, e) || Combat.hostile(e) && e instanceof net.minecraft.world.entity.Mob m
+						&& m.getTarget() == agent) && e.hasLineOfSight(agent)).size();
 	}
 
 	/** One tick of melee against {@code e}: back off from a fusing creeper, close in, hit on cooldown. */

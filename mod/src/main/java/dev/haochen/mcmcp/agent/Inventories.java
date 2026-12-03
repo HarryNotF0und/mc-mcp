@@ -103,11 +103,11 @@ public final class Inventories {
 		}
 	}
 
-	/** {@code [{"item", "count"}]} totals by item. */
+	/** {@code [{"item", "count"}]} totals by item of the main inventory (armor and offhand are listed as equipment). */
 	public static JsonArray summary(Inventory inv) {
 		Map<Item, Integer> totals = new LinkedHashMap<>();
-		for (int i = 0; i < inv.getContainerSize(); i++) {
-			ItemStack s = inv.getItem(i);
+		for (int i = 0; i < inv.items.size(); i++) {
+			ItemStack s = inv.items.get(i);
 			if (!s.isEmpty()) {
 				totals.merge(s.getItem(), s.getCount(), Integer::sum);
 			}

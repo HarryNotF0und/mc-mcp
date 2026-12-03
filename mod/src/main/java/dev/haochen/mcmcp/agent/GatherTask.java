@@ -19,6 +19,8 @@ import java.util.Map;
 public final class GatherTask extends AgentTask {
 	private static final int MAX_FAILURES = 30;
 	private static final int VERTICAL = 12;
+	/** Give up on one block after this long (walking, digging and mining it). */
+	private static final int TICKS_PER_TARGET = 600;
 
 	private final Item item;
 	private final int count;
@@ -32,6 +34,7 @@ public final class GatherTask extends AgentTask {
 	private int mined;
 	private int failures;
 	private int ticks;
+	private int childTicks;
 	private final java.util.ArrayDeque<String> recent = new java.util.ArrayDeque<>();
 
 	public GatherTask(AgentPlayer agent, Item item, int count, int radius) {
@@ -54,20 +57,27 @@ public final class GatherTask extends AgentTask {
 		ticks++;
 		if (child != null) {
 			try {
+				if (child instanceof MineTask && ++childTicks > TICKS_PER_TARGET) {
+					child.abort();
+					throw new Failure("took over " + TICKS_PER_TARGET / 20 + " s to reach and mine " + target.toShortString());
+				}
 				if (child.tick() == Status.RUNNING) {
 					return Status.RUNNING;
 				}
 				if (child instanceof MineTask) {
 					mined++;
 					event("mined " + target.toShortString() + " " + child.result());
-					child = new CollectTask(agent, 5, unreachableItems);
+					child = new CollectTask(agent, 5, unreachableItems, true);
 					return Status.RUNNING;
 				}
 				event("collected " + child.result());
 				child = null;
 			} catch (Failure f) {
-				if (target != null) {
-					skipped.add(target.asLong());
+				if (target != null && child instanceof MineTask) {
+					// Its neighbours (the rest of the vein, same wall) are likely just as unreachable.
+					for (BlockPos n : BlockPos.betweenClosed(target.offset(-1, -1, -1), target.offset(1, 1, 1))) {
+						skipped.add(n.asLong());
+					}
 				}
 				event((child instanceof MineTask ? "mine failed: " : "collect failed: ") + f.getMessage());
 				child = null;
@@ -90,11 +100,15 @@ public final class GatherTask extends AgentTask {
 					+ "); move the agent elsewhere or get a better tool");
 		}
 		child = new MineTask(agent, target, true);
+		childTicks = 0;
 		return Status.RUNNING;
 	}
 
 	private void report(int have) {
 		result.addProperty("step", child == null ? "searching" : child instanceof MineTask ? "mining " + target.toShortString() : "collecting drops");
+		if (!unreachableItems.isEmpty()) {
+			result.addProperty("unreachableItems", unreachableItems.size());
+		}
 		result.addProperty("failedAttempts", failures);
 		result.addProperty("item", Inventories.id(item));
 		result.addProperty("have", have);
@@ -123,7 +137,8 @@ public final class GatherTask extends AgentTask {
 						continue;
 					}
 					BlockState state = level.getBlockState(p);
-					if (state.isAir() || state.getDestroySpeed(level, p) < 0 || !exposed(level, p) || !drops(level, p, state)) {
+					if (state.isAir() || state.getDestroySpeed(level, p) < 0 || !exposed(level, p) || !drops(level, p, state)
+							|| nearLava(level, p)) {
 						continue;
 					}
 					best = p.immutable();
@@ -132,6 +147,15 @@ public final class GatherTask extends AgentTask {
 			}
 		}
 		return best;
+	}
+
+	private static boolean nearLava(ServerLevel level, BlockPos pos) {
+		for (BlockPos n : BlockPos.betweenClosed(pos.offset(-2, -2, -2), pos.offset(2, 2, 2))) {
+			if (level.getFluidState(n).is(net.minecraft.tags.FluidTags.LAVA)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static boolean exposed(ServerLevel level, BlockPos pos) {

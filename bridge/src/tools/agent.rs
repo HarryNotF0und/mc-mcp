@@ -70,6 +70,9 @@ pub struct CollectArgs {
     /// Search radius around the agent, default 8 (max 32).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radius: Option<f64>,
+    /// Dig a way to items it cannot walk to (e.g. drops left in a hole in a wall). Default false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dig: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -272,13 +275,19 @@ pub struct ReflexArgs {
     /// Food level (0-19) at or below which it eats; default 14.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eat_below: Option<u32>,
+    /// A running job stops (fails with a reason) when health drops to this or below while hostile
+    /// mobs are close; default 6, 0 = never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_jobs_below_health: Option<u32>,
 }
 
 #[tool_router(router = agent_router, vis = "pub(super)")]
 impl McServer {
-    #[tool(description = "Survival agent: spawn (or re-spawn after death) a fake player that acts like a real one: \
-it walks, mines with tools, picks up items, places blocks from its inventory and crafts. Use the agent_* tools to \
-play survival without god-mode building tools. Spawning an existing agent just moves it. Returns its state.")]
+    #[tool(description = "Survival agent: spawn a fake player that acts like a real one: it walks, mines with \
+tools, picks up items, places blocks from its inventory and crafts. Use the agent_* tools to play survival without \
+god-mode building tools. Spawning an existing agent just moves it; spawning a dead one revives it under the same \
+name (at its bed if it slept in one, unless pos is given; dropped items stay where it died). It is placed on safe \
+ground near pos (default: next to the first real player, not on tree tops). Returns its state.")]
     async fn agent_spawn(&self, Parameters(args): Parameters<SpawnArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward("agent.spawn", params(&args)).await)
     }
@@ -288,15 +297,18 @@ play survival without god-mode building tools. Spawning an existing agent just m
         Ok(self.forward("agent.despawn", params(&args)).await)
     }
 
-    #[tool(description = "Survival agent: position, health, food, game mode, held item, inventory totals, armor, \
-reflexes (and what a reflex is doing right now), and the job it is busy with.")]
+    #[tool(description = "Survival agent: position, health, food, game mode, held item, main inventory totals, \
+equipment (armor, offhand), reflexes (what a reflex is doing or last gave up on), recentEvents (hurt by what, \
+tools that broke, fights, deaths), lastDeath (cause, killer, place) and the job it is busy with. Works while dead.")]
     async fn agent_state(&self, Parameters(args): Parameters<AgentArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward("agent.getState", params(&args)).await)
     }
 
     #[tool(description = "Survival agent: walk to a position using A* pathfinding (walks, jumps up 1 block, drops \
-up to 4; does not swim or build bridges; digs through blocks only with dig: true). Fails with a reason if there \
-is no path or it gets stuck. Example: {\"pos\":[120,64,-30]}")]
+3 blocks, more when healthy (8 at full health), opens doors and fence gates, pushes through leaves; does not swim \
+or build bridges; digs through other blocks only with dig: true, including down into caves). Far or hard goals \
+are approached in stages. Fails with a reason and the closest reachable position. \
+Example: {\"pos\":[120,64,-30],\"dig\":true}")]
     async fn agent_goto(&self, Parameters(args): Parameters<GotoArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward_job_waiting("agent.goto", params(&args), AGENT_WAIT).await)
     }
@@ -308,7 +320,8 @@ Warns if the block drops nothing without the right tool (e.g. stone without a pi
         Ok(self.forward_job_waiting("agent.mineBlock", params(&args), AGENT_WAIT).await)
     }
 
-    #[tool(description = "Survival agent: walk to dropped items nearby and pick them up. Returns what was collected.")]
+    #[tool(description = "Survival agent: walk to dropped items nearby and pick them up (dig: true digs a way \
+to items it cannot walk to). Returns what was collected and how many items were unreachable.")]
     async fn agent_collect(&self, Parameters(args): Parameters<CollectArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward_job_waiting("agent.collectItems", params(&args), AGENT_WAIT).await)
     }
@@ -333,9 +346,11 @@ tool automatically, so this is mainly for armor or holding something specific.")
     }
 
     #[tool(description = "Survival agent: get N of an item by finding nearby blocks that drop it (by the loot \
-tables, with the agent's tools), mining them and collecting the drops, until the inventory holds `count`. \
+tables, with the agent's tools), mining them and collecting the drops (digging to drops it cannot walk to), until \
+the inventory holds `count`. Skips blocks next to lava and gives up on a block (and its neighbours) after 30 s. \
 E.g. oak_log from trees, cobblestone from stone (needs a pickaxe). Long-running: may return state \"running\"; \
-poll job_status. Example: {\"item\":\"minecraft:cobblestone\",\"count\":10}")]
+poll job_status (result.step, recent, events show what it is doing). Keep the radius small in caves. \
+Example: {\"item\":\"minecraft:cobblestone\",\"count\":10}")]
     async fn agent_gather(&self, Parameters(args): Parameters<GatherArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward_job_waiting("agent.gather", params(&args), AGENT_WAIT).await)
     }
@@ -347,8 +362,9 @@ immediately with the list of missing items and counts.")]
         Ok(self.forward_job_waiting("agent.buildBlueprint", params(&args), AGENT_WAIT).await)
     }
 
-    #[tool(description = "Let a real player watch the agent: puts them in spectator mode looking through the agent's \
-eyes (vanilla spectating). Shift leaves the view; {\"stop\":true} restores their game mode and position. \
+    #[tool(description = "Let a real player watch the agent: puts them in spectator mode looking through the \
+agent's eyes (vanilla spectating). Shift leaves the view; {\"stop\":true} restores their game mode and position (a \
+spectator who did not start with agent_watch gets their previous game mode back, on safe ground where they are). \
 Spectators do not count for sleeping, so the agent can sleep through the night alone.")]
     async fn agent_watch(&self, Parameters(args): Parameters<WatchArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward("agent.watch", params(&args)).await)
@@ -397,8 +413,9 @@ job_status. Example: {\"pos\":[10,64,5],\"item\":\"minecraft:raw_iron\",\"count\
     }
 
     #[tool(description = "Survival agent: turn its reflexes on or off. With autoDefend it hits back at mobs that \
-attack it; with autoEat it eats when the food level drops to eatBelow. While a reflex acts, the running job \
-pauses and then continues. Both are on by default. Returns the settings.")]
+attack it (giving up after 2 s out of sight or 8 s without being able to hit it); with autoEat it eats when the \
+food level drops to eatBelow. While a reflex acts, the running job pauses and then continues. A job also stops \
+when health falls to stopJobsBelowHealth with hostile mobs close. Returns the settings.")]
     async fn agent_reflexes(&self, Parameters(args): Parameters<ReflexArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(self.forward("agent.setReflexes", params(&args)).await)
     }

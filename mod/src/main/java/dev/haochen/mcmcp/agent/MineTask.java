@@ -36,6 +36,7 @@ public final class MineTask extends AgentTask {
 			}
 			target = state;
 			result.addProperty("block", Blocks.id(state));
+			result.add("pos", dev.haochen.mcmcp.api.Json.blockPos(pos));
 		}
 		if (state.getBlock() != target.getBlock()) {
 			// Someone else broke or replaced it (or we dug it on the way).
@@ -46,6 +47,9 @@ public final class MineTask extends AgentTask {
 		}
 		if (approach.tick() == Status.RUNNING) {
 			return Status.RUNNING;
+		}
+		if (miner == null && approach.result().has("blocksDug")) {
+			result.addProperty("dugOnTheWay", approach.result().get("blocksDug").getAsInt());
 		}
 		if (miner == null) {
 			miner = new Miner(pos);

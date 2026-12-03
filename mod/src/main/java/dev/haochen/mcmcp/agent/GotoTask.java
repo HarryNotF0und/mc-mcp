@@ -4,6 +4,12 @@ import net.minecraft.core.BlockPos;
 
 import java.util.List;
 
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.AABB;
+
 /**
  * Walks to a goal: plans with {@link Pathfinder}, breaks the blocks a step needs (when digging is
  * allowed), steers along the path, and re-plans when the path ends short of the goal or the agent
@@ -22,6 +28,9 @@ public final class GotoTask extends AgentTask {
 	private int dug;
 	private double bestRemaining = Double.MAX_VALUE;
 	private int ticksSinceProgress;
+	/** Remaining distance when the current plan was made (re-plans that follow progress are free). */
+	private double remainingAtPlan = Double.MAX_VALUE;
+	private final java.util.List<BlockPos> opened = new java.util.ArrayList<>();
 
 	public GotoTask(AgentPlayer agent, Pathfinder.Goal goal, String what, boolean dig) {
 		super(agent);
@@ -33,8 +42,10 @@ public final class GotoTask extends AgentTask {
 	@Override
 	public Status tick() {
 		BlockPos feet = agent.blockPosition();
+		closeDoorsBehind(false);
 		if (goal.reached(feet) && (agent.onGround() || agent.isInWater())) {
 			agent.stop();
+			closeDoorsBehind(true);
 			result.addProperty("reached", true);
 			if (dug > 0) {
 				result.addProperty("blocksDug", dug);
@@ -44,9 +55,10 @@ public final class GotoTask extends AgentTask {
 		if (steps == null) {
 			plan(feet);
 		}
-		// Break whatever the next step needs before walking into it.
+		// Break whatever the next step needs before walking into it; open doors and gates on the way.
 		int i = agent.waypointIndex();
 		if (i < steps.size()) {
+			openDoors(steps.get(i).feet());
 			for (BlockPos b : steps.get(i).dig()) {
 				if (!agent.serverLevel().getBlockState(b).isAir()) {
 					if (miner == null || !miner.pos().equals(b)) {
@@ -76,7 +88,9 @@ public final class GotoTask extends AgentTask {
 	}
 
 	private void replan(BlockPos feet, String why) {
-		if (++replans > MAX_REPLANS) {
+		// Walking a partial path to its end is progress, not a failure.
+		boolean progressed = goal.estimate(feet) < remainingAtPlan - 1;
+		if (!progressed && ++replans > MAX_REPLANS) {
 			throw new Failure("could not reach " + what + ": " + why + " at " + feet.toShortString()
 					+ " after " + MAX_REPLANS + " re-plans");
 		}
@@ -86,14 +100,69 @@ public final class GotoTask extends AgentTask {
 	}
 
 	private void plan(BlockPos feet) {
-		steps = new Pathfinder(agent, dig).find(feet, goal);
+		Pathfinder pf = new Pathfinder(agent, dig);
+		steps = pf.find(feet, goal);
+		remainingAtPlan = goal.estimate(feet);
 		if (steps == null) {
+			BlockPos c = pf.closest();
 			throw new Failure("no path to " + what + " from " + feet.toShortString()
-					+ " (searched " + Pathfinder.MAX_NODES + " positions within " + Pathfinder.MAX_RANGE
-					+ " blocks; the agent walks, jumps 1 block and drops up to 4"
-					+ (dig ? ", and digs through blocks that are safe to dig" : "; pass dig=true to let it dig") + ")");
+					+ (c.equals(feet) ? " (no move gets any closer" : " (closest reachable: " + c.toShortString())
+					+ "; the agent walks, jumps 1 block, opens doors, drops up to " + pf.maxDrop() + " at its current health"
+					+ (dig ? ", and digs through blocks that are safe to dig (not next to fluids or under sand/gravel)"
+					: "; pass dig=true to let it dig") + ")");
+		}
+		if (pf.partial()) {
+			result.addProperty("partialPathTo", pf.closest().toShortString());
 		}
 		agent.setPath(steps.stream().map(Pathfinder.Step::feet).toList());
+	}
+
+	/** Opens closed doors and gates in the feet and head cells of the next waypoint. */
+	private void openDoors(BlockPos next) {
+		var level = agent.serverLevel();
+		for (BlockPos p : new BlockPos[]{next, next.above()}) {
+			BlockState s = level.getBlockState(p);
+			if (!Pathfinder.openable(s) || s.getValue(BlockStateProperties.OPEN)) {
+				continue;
+			}
+			agent.lookAt(p);
+			agent.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+			if (s.getBlock() instanceof DoorBlock door) {
+				door.setOpen(agent, level, s, p, true);
+			} else {
+				level.setBlock(p, s.setValue(BlockStateProperties.OPEN, true), 10);
+				level.playSound(null, p, net.minecraft.sounds.SoundEvents.FENCE_GATE_OPEN, net.minecraft.sounds.SoundSource.BLOCKS, 1, 1);
+				level.gameEvent(agent, net.minecraft.world.level.gameevent.GameEvent.BLOCK_OPEN, p);
+			}
+			BlockPos base = s.getBlock() instanceof DoorBlock && s.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER ? p.below() : p;
+			if (!opened.contains(base)) {
+				opened.add(base.immutable());
+			}
+			result.addProperty("doorsOpened", opened.size());
+		}
+	}
+
+	/** Closes doors the agent opened once it is clear of them (or all it can, when {@code all}). */
+	private void closeDoorsBehind(boolean all) {
+		var level = agent.serverLevel();
+		opened.removeIf(p -> {
+			if (agent.getBoundingBox().inflate(0.2).intersects(new AABB(p).expandTowards(0, 1, 0))) {
+				return false;
+			}
+			if (!all && agent.blockPosition().distManhattan(p) < 2) {
+				return false;
+			}
+			BlockState s = level.getBlockState(p);
+			if (Pathfinder.openable(s) && s.getValue(BlockStateProperties.OPEN)) {
+				if (s.getBlock() instanceof DoorBlock door) {
+					door.setOpen(agent, level, s, p, false);
+				} else {
+					level.setBlock(p, s.setValue(BlockStateProperties.OPEN, false), 10);
+					level.playSound(null, p, net.minecraft.sounds.SoundEvents.FENCE_GATE_CLOSE, net.minecraft.sounds.SoundSource.BLOCKS, 1, 1);
+				}
+			}
+			return true;
+		});
 	}
 
 	@Override

@@ -58,12 +58,22 @@ public final class AgentApi {
 		d.onMainThread("agent.spawn", AgentApi::spawn);
 		d.onMainThread("agent.despawn", (server, p) -> {
 			AgentManager m = McMcpMod.services().agents();
-			m.despawn(m.get(name(p)));
+			AgentPlayer a = m.find(name(p));
+			if (a == null) {
+				throw Params.invalid("no agent named " + name(p));
+			}
+			m.despawn(a);
 			JsonObject o = new JsonObject();
 			o.addProperty("despawned", name(p));
 			return o;
 		});
-		d.onMainThread("agent.getState", (server, p) -> agents().state(agent(p)));
+		d.onMainThread("agent.getState", (server, p) -> {
+			AgentPlayer a = agents().find(name(p));
+			if (a == null) {
+				throw Params.invalid("no agent named " + name(p) + "; call agent_spawn first");
+			}
+			return agents().state(a);
+		});
 		d.onMainThread("agent.goto", (server, p) -> {
 			BlockPos target = Params.pos(p, "pos");
 			double range = Params.number(p, "range", 1);
@@ -80,7 +90,7 @@ public final class AgentApi {
 		d.onMainThread("agent.collectItems", (server, p) -> {
 			double radius = Math.min(32, Params.number(p, "radius", 8));
 			AgentPlayer a = agent(p);
-			return start(a, "agent.collectItems", "collect items within " + radius, new CollectTask(a, radius), 180);
+			return start(a, "agent.collectItems", "collect items within " + radius, new CollectTask(a, radius, new java.util.HashSet<>(), Params.bool(p, "dig", false)), 180);
 		});
 		d.onMainThread("agent.placeBlock", (server, p) -> {
 			BlockPos pos = Params.pos(p, "pos");
@@ -214,6 +224,7 @@ public final class AgentApi {
 			s.autoDefend = Params.bool(p, "autoDefend", s.autoDefend);
 			s.autoEat = Params.bool(p, "autoEat", s.autoEat);
 			s.eatBelow = Math.max(0, Math.min(19, Params.integer(p, "eatBelow", s.eatBelow)));
+			s.stopJobsBelowHealth = Math.max(0, Math.min(19, Params.integer(p, "stopJobsBelowHealth", s.stopJobsBelowHealth)));
 			JsonObject o = s.toJson();
 			o.addProperty("agent", name(p));
 			return o;
@@ -266,6 +277,8 @@ public final class AgentApi {
 		} else if (!Params.has(p, "dimension")) {
 			// Next to the first real player, if any.
 			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				// Next to a playing player (a spectator may be flying or inside rock; the spot is
+				// moved to the ground below anyway).
 				if (!(player instanceof AgentPlayer)) {
 					level = player.serverLevel();
 					pos = player.position().add(1.5, 0, 0);
@@ -277,7 +290,7 @@ public final class AgentApi {
 		if (mode == null) {
 			throw Params.invalid("gameMode must be survival, creative, adventure or spectator");
 		}
-		AgentPlayer agent = agents().spawn(server, name, level, pos, mode);
+		AgentPlayer agent = agents().spawn(server, name, level, pos, Params.has(p, "pos"), mode);
 		return agents().state(agent);
 	}
 

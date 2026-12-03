@@ -10,7 +10,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
@@ -40,7 +44,10 @@ public final class Pathfinder {
 
 	public static final int MAX_NODES = 30_000;
 	public static final int MAX_RANGE = 96;
-	private static final int MAX_DROP = 4; // a 4-block fall costs half a heart
+	/** Falls of up to 3 blocks are free; longer ones cost health, so allow them only when healthy. */
+	private final int maxDrop;
+	/** Weighted A*: finds a good path much faster when digging makes most moves expensive. */
+	private static final double HEURISTIC_WEIGHT = 1.5;
 	/** Blocks that take longer than this to break (with the best tool) are treated as walls. */
 	private static final int MAX_BREAK_TICKS = 100;
 	private static final double TICKS_PER_COST = 5; // walking one block takes ~5 ticks
@@ -52,10 +59,43 @@ public final class Pathfinder {
 	private final AgentPlayer agent;
 	private final boolean dig;
 
+	/** Closest position reached by the last search, when it did not reach the goal. */
+	private BlockPos closest;
+	private boolean partial;
+
 	public Pathfinder(AgentPlayer agent, boolean dig) {
 		this.level = agent.serverLevel();
 		this.agent = agent;
 		this.dig = dig;
+		// 20 health: 8 blocks (5 damage); 10 health: 4 blocks (1 damage); low health: 3 (none).
+		this.maxDrop = 3 + Math.max(0, Math.min(5, (int) ((agent.getHealth() - 6) / 2.5f)));
+	}
+
+	/** True if the last {@link #find} returned a path towards, not to, the goal. */
+	public boolean partial() {
+		return partial;
+	}
+
+	/** Where the last failed or partial search got closest to the goal. */
+	public BlockPos closest() {
+		return closest;
+	}
+
+	public int maxDrop() {
+		return maxDrop;
+	}
+
+	/** Doors and fence gates that the agent opens by hand instead of breaking. */
+	public static boolean openable(BlockState state) {
+		return state.getBlock() instanceof DoorBlock door && door.type().canOpenByHand()
+				|| state.getBlock() instanceof FenceGateBlock;
+	}
+
+	/** Blocks a player would use rather than break: never dug through. */
+	private static boolean functional(BlockState state) {
+		return state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock
+				|| state.getBlock() instanceof TrapDoorBlock || state.getBlock() instanceof BedBlock
+				|| state.getBlock() instanceof net.minecraft.world.level.block.CraftingTableBlock;
 	}
 
 	public static Goal near(BlockPos target, double range) {
@@ -93,11 +133,19 @@ public final class Pathfinder {
 		};
 	}
 
-	/** Returns the steps after {@code start} up to a position satisfying the goal, or null. */
+	/**
+	 * Returns the steps after {@code start} up to a position satisfying the goal. If the search
+	 * runs out before reaching it, returns the path to the explored position closest to the goal
+	 * when that is clearly closer than the start ({@link #partial()}), else null.
+	 */
 	public List<Step> find(BlockPos start, Goal goal) {
+		partial = false;
+		closest = start;
 		if (goal.reached(start)) {
 			return List.of();
 		}
+		long best = start.asLong();
+		double bestH = goal.estimate(start);
 		PriorityQueue<Node> open = new PriorityQueue<>((a, b) -> Double.compare(a.f, b.f));
 		Long2DoubleOpenHashMap g = new Long2DoubleOpenHashMap();
 		g.defaultReturnValue(Double.MAX_VALUE);
@@ -119,6 +167,11 @@ public final class Pathfinder {
 			if (goal.reached(cur)) {
 				return reconstruct(cameFrom, digFor, s, node.pos);
 			}
+			double h = goal.estimate(cur);
+			if (h < bestH - 1e-6) {
+				bestH = h;
+				best = node.pos;
+			}
 			edges.clear();
 			neighbours(cur, start, edges);
 			for (Edge e : edges) {
@@ -128,9 +181,14 @@ public final class Pathfinder {
 					g.put(key, tentative);
 					cameFrom.put(key, node.pos);
 					digFor.put(key, e.dig);
-					open.add(new Node(key, tentative + goal.estimate(e.to)));
+					open.add(new Node(key, tentative + HEURISTIC_WEIGHT * goal.estimate(e.to)));
 				}
 			}
+		}
+		closest = BlockPos.of(best);
+		if (best != s && bestH < goal.estimate(start) - 2) {
+			partial = true;
+			return reconstruct(cameFrom, digFor, s, best);
 		}
 		return null;
 	}
@@ -161,10 +219,10 @@ public final class Pathfinder {
 			}
 			// Drop down (only through open air).
 			if (passable(side) && passable(side.above())) {
-				for (int k = 1; k <= MAX_DROP; k++) {
+				for (int k = 1; k <= maxDrop; k++) {
 					BlockPos down = side.below(k);
 					if (standable(down)) {
-						out.add(new Edge(down, 1 + 0.5 * k + (k == MAX_DROP ? 2 : 0), List.of()));
+						out.add(new Edge(down, 1 + 0.5 * k + Math.max(0, k - 3) * 3, List.of()));
 						break;
 					}
 					if (!passable(down)) {
@@ -173,12 +231,27 @@ public final class Pathfinder {
 				}
 			}
 		}
-		// Dig straight down (out of pits, towards ores).
-		if (dig) {
-			BlockPos down = cur.below();
-			if (breakTicks(down) >= 0 && solidGround(down.below())) {
+		// Dig straight down (out of pits, towards ores), landing on what is below, or falling
+		// into an open space underneath if the drop is survivable.
+		BlockPos below = cur.below();
+		if (dig || level.getBlockState(below).is(BlockTags.LEAVES)) {
+			BlockPos down = below;
+			if (breakTicks(down) >= 0) {
 				List<BlockPos> d = List.of(down);
-				out.add(new Edge(down, 1 + cost(d), d));
+				if (solidGround(down.below())) {
+					out.add(new Edge(down, 1 + cost(d), d));
+				} else {
+					for (int k = 1; k <= maxDrop; k++) {
+						BlockPos land = down.below(k);
+						if (!passable(land)) {
+							break;
+						}
+						if (solidGround(land.below())) {
+							out.add(new Edge(land, 1 + cost(d) + 0.5 * k + Math.max(0, k - 3) * 3, d));
+							break;
+						}
+					}
+				}
 			}
 		}
 	}
@@ -190,7 +263,8 @@ public final class Pathfinder {
 			if (passable(p)) {
 				continue;
 			}
-			if (!dig || breakTicks(p) < 0) {
+			// Leaves are pushed through like a player would, even without digging.
+			if (!(dig || level.getBlockState(p).is(BlockTags.LEAVES)) || breakTicks(p) < 0) {
 				return null;
 			}
 			if (d == null) {
@@ -215,7 +289,7 @@ public final class Pathfinder {
 			return -1;
 		}
 		BlockState state = level.getBlockState(pos);
-		if (state.isAir() || !state.getFluidState().isEmpty() || hazard(state) || state.hasBlockEntity()
+		if (state.isAir() || !state.getFluidState().isEmpty() || hazard(state) || state.hasBlockEntity() || functional(state)
 				|| state.getBlock() instanceof FallingBlock || state.is(Blocks.BEDROCK)) {
 			return -1;
 		}
@@ -267,15 +341,23 @@ public final class Pathfinder {
 		if (!state.getFluidState().isEmpty() || hazard(state)) {
 			return false;
 		}
-		return state.getCollisionShape(level, pos).isEmpty();
+		return state.getCollisionShape(level, pos).isEmpty() || openable(state);
 	}
 
 	private boolean solidGround(BlockPos pos) {
 		if (!level.hasChunkAt(pos)) {
 			return false;
 		}
+		return ground(level, pos);
+	}
+
+	/**
+	 * Something to stand on: a full top face of the collision shape. Not "sturdy" (support for
+	 * torches): leaves are not sturdy but players walk on them.
+	 */
+	static boolean ground(ServerLevel level, BlockPos pos) {
 		BlockState state = level.getBlockState(pos);
-		return !hazard(state) && state.isFaceSturdy(level, pos, Direction.UP);
+		return !hazard(state) && net.minecraft.world.level.block.Block.isFaceFull(state.getCollisionShape(level, pos), Direction.UP);
 	}
 
 	static boolean hazard(BlockState state) {

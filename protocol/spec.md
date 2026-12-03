@@ -343,12 +343,12 @@
 
 | 方法 | params | 说明 |
 |---|---|---|
-| `agent.spawn` | `{agent?, pos?: [x,y,z], dimension?, gameMode?: "survival"}` | 生成；已存在则移动到 `pos`；死亡状态则复活。默认出现在第一个真实玩家旁边。返回状态。名字 3–16 位字母数字下划线，不能与在线真实玩家重名。 |
+| `agent.spawn` | `{agent?, pos?: [x,y,z], dimension?, gameMode?: "survival"}` | 生成；已存在则移动到 `pos`；死亡状态则以同名复活（原版死后玩家实体留在玩家列表中、20 tick 后从世界移除；复活时把它移出再重新加入，满血满饱食）。未给 `pos` 时：复活且睡过床的回到床边，否则出现在第一个真实玩家旁边。位置会移到附近安全的站立点（先向下找地面，再向上；默认位置不算树冠）。返回状态。名字 3–16 位字母数字下划线，不能与在线真实玩家重名。 |
 | `agent.despawn` | `{agent?}` | 离开游戏（背包保存）。 |
-| `agent.getState` | `{agent?}` | `{agent, dimension, pos, blockPos, dead, health, food, gameMode, mainHand, inventory: [{item,count}], equipment: {slot: item}, reflexes: {autoDefend, autoEat, eatBelow, doing?, kills?}, busyWithJob?}` |
-| `agent.goto` | `{agent?, pos, range?: 1, dig?: false}` | A* 寻路：行走、跳上 1 格、下落最多 4 格；`dig` 时可挖穿方块。任务 5 分钟超时。`result.reached`、`result.blocksDug`。 |
+| `agent.getState` | `{agent?}` | `{agent, dimension, pos, blockPos, dead, health, food, gameMode, mainHand, inventory: [{item,count}]（只含主背包）, equipment: {slot: item}（盔甲与副手）, reflexes: {autoDefend, autoEat, eatBelow, stopJobsBelowHealth, doing?, kills?, lastGaveUp?}, recentEvents: ["Ns ago: ..."], lastDeath?: {cause, by, message, pos, dimension, keepInventory, recentEvents}, busyWithJob?}`。死亡时也可调用。其他 `agent.*` 方法在假玩家死亡时返回 `-32602`："agent X is dead (死因 at 位置); agent_spawn brings it back"。 |
+| `agent.goto` | `{agent?, pos, range?: 1, dig?: false}` | A* 寻路（加权 1.5）：行走、跳上 1 格、下落（3 格起，健康时更多：`3 + clamp((health−6)/2.5, 0, 5)`，满血 8 格）、开关木门和栅栏门（走过后关上）、穿过树叶（不需要 `dig`）；`dig` 时可挖穿方块，包括向下挖并掉进下面的空洞。门、栅栏门、活板门、床、工作台永远不挖。搜索未到达目标时走到离目标最近的点再重新规划（这类重新规划不计入失败次数），`result.partialPathTo`。任务 5 分钟超时。`result: {reached, blocksDug?, doorsOpened?}`；无路时错误包含 "closest reachable: x, y, z" 和当前可下落高度。 |
 | `agent.mineBlock` | `{agent?, pos, dig?: true}` | 走到触及范围（4.5 格）内，用背包中最合适的工具按原版耗时挖掘。`result: {block, tool, ticks, warning?}`（无合适工具不掉落时给出警告）。 |
-| `agent.collectItems` | `{agent?, radius?: 8}` | 走到附近掉落物处拾取。`result.collected: {item: count}`。 |
+| `agent.collectItems` | `{agent?, radius?: 8, dig?: false}` | 走到附近掉落物处拾取；`dig` 时可挖出通往掉落物的路。`result.collected: {item: count}`、`unreachableItems?`。 |
 | `agent.placeBlock` | `{agent?, pos, block}` | 消耗背包中对应物品放置；需要可替换的目标、相邻有方块可依附、方块能存活。放置精确的方块状态。 |
 | `agent.craft` | `{agent?, item, count?: 1}` | 同步。按配方表合成直到产出 ≥ `count`；超过 2×2 的配方需要 4.5 格内有工作台。结果 `{item, crafted, have, warning?, inventory}`；缺料时 `-32602`，`data.inventory` 为当前背包。容器类返还物（桶）不返还。 |
 | `agent.equip` | `{agent?, item, slot?: "mainhand"}` | 同步。`slot`：`mainhand` / `offhand` / `head` / `chest` / `legs` / `feet`。 |
@@ -366,13 +366,16 @@
 | `agent.container` | `{agent?, pos, action?: "list", items?, all?}` | 任务。走到容器触及范围内后 `list` / `deposit` / `withdraw`。容器：箱子（大箱子视为一个）、木桶、潜影盒、熔炉类、漏斗等方块实体容器。`items`：`[{item, count?}]` 或物品 id 字符串（不写数量 = 全部）；`all: true` 时存入除工具、武器、盔甲、食物外的全部，取出时取全部。`result: {moved: {item: n}, contents: [{slot,item,count}], inventory, short?, warning?}`。从熔炉产出槽取出时给予经验。 |
 | `agent.smelt` | `{agent?, pos, item, count?: 1 (≤64), fuel?, wait?: true}` | 任务。熔炉 / 烟熏炉 / 高炉：先取走已完成的产出，放入原料和刚好够用的燃料（默认优先煤/木炭，否则燃烧时间最长的非工具燃料），`wait` 时等待并取出全部产出（含经验）。输入槽有别的物品、配方不适用、没有燃料时以原因失败。`result: {input, inserted, output, fuel?, fuelAdded?, seconds, smelted?, warning?}`。任务 15 分钟超时。 |
 | `agent.look` | `{agent?, radius?: 16 (4–32), blocks?: [id...]}` | 同步。假玩家自己能看到的（无透视）：`self {blockPos, facing, health, food, standingOn, inWater, light, skyLight, biome}`、`world {timeOfDay, day, raining, thundering}`、`entities`（视线内，近到远：`{id, type, pos, distance, health?, hostile?, targetingAgent?, item?, count?, name?}`，掉落物最多 12 个）、`threats`（实体 id）、`blocks`（至少一面暴露且从眼睛的射线确实能照到的方块，按类型：`{block, visible, nearest: [[x,y,z]...]（最多 6 个）, more?}`；默认报告矿石、原木、床、工作台、熔炉、箱子、木桶、水源、岩浆、沙、砂砾、黏土、甘蔗、小麦、甜浆果；`blocks` 指定时只报告这些）、`around`（东南西北相邻格：`flat` / `step up (...)` / `wall (...)` / `drop N` / `fluid (...)`）。每种方块最多做 256 次射线检测、最多计 64 个，此时带 `more: true`。 |
-| `agent.setReflexes` | `{agent?, autoDefend?, autoEat?, eatBelow?}` | 同步。按名字保存（复活后保留，服务器重启后恢复默认：都开启，`eatBelow` 14）。返回设置。 |
-| `agent.watch` | `{agent?, player?, stop?: false}` | 同步。把真实玩家（默认第一个非假玩家；也可以是另一个假玩家）切换为旁观模式并附身到假玩家视角（原版 `setCamera`，与 `/spectate` 相同），记录原游戏模式和位置。`stop: true` 恢复游戏模式和位置，`result.restored` 表示之前是否在观察。玩家按 Shift 只离开视角，仍是旁观模式，需要 `stop` 恢复。服务器重启后不会自动恢复。返回 `{player, watching, note}`。 |
+| `agent.setReflexes` | `{agent?, autoDefend?, autoEat?, eatBelow?, stopJobsBelowHealth?}` | 同步。按名字保存（复活后保留，服务器重启后恢复默认：都开启，`eatBelow` 14，`stopJobsBelowHealth` 6）。返回设置。 |
+| `agent.watch` | `{agent?, player?, stop?: false}` | 同步。`stop` 时若该玩家不是由 `agent.watch` 开始观看、但处于旁观模式，则恢复其上一个游戏模式（`getPreviousGameModeForPlayer`，没有则服务器默认模式，仍是旁观则生存），并移到当前位置附近的安全站立点，`restored: true`；不是旁观模式则 `restored: false`。其余：把真实玩家（默认第一个非假玩家；也可以是另一个假玩家）切换为旁观模式并附身到假玩家视角（原版 `setCamera`，与 `/spectate` 相同），记录原游戏模式和位置。`stop: true` 恢复游戏模式和位置，`result.restored` 表示之前是否在观察。玩家按 Shift 只离开视角，仍是旁观模式，需要 `stop` 恢复。服务器重启后不会自动恢复。返回 `{player, watching, note}`。 |
 
 **反射（reflexes）**：每个 tick 在假玩家自身更新之前执行，仅生存/冒险模式、未睡觉时生效。
-- `autoDefend`：8 格内、视线内、正把假玩家当目标（`Mob.getTarget()`）或 10 秒内打过它的生物（非玩家），选最近的，换上伤害最高的武器，直线靠近（不走向坠落或危险方块）并按冷却攻击；目标死亡计入 `reflexes.kills`。
+- `autoDefend`：8 格内、视线内、正把假玩家当目标（`Mob.getTarget()`）或 10 秒内打过它的生物（非玩家），选最近的，换上伤害最高的武器，直线靠近（不走向坠落或危险方块）并按冷却攻击；目标死亡计入 `reflexes.kills`。放弃条件：失去视线 2 秒、或 8 秒内既没打中也不在触及范围内、或距离超过 12 格；放弃的生物 30 秒内不再理会（除非它又打中假玩家），记入 `reflexes.lastGaveUp`。
 - `autoEat`：饱食度 ≤ `eatBelow`，或生命值 ≤ 一半且饱食度 < 20 时，吃无副作用的食物（饱食度 ≤ 6 时也吃有副作用的）。战斗优先，战斗开始时打断进食。
 - 反射在行动时（`reflexes.doing`），假玩家当前的任务暂停（不推进、不计时），反射结束后继续。
+- 低血量保护：任务运行中若生命值 ≤ `stopJobsBelowHealth` 且 6 格内有能看见它的敌对/攻击中的生物，任务以 "stopped: health is low ..." 失败。
+
+**事件与死因**：假玩家记录最近 32 条事件（受伤及来源、工具耗尽、反射开始/放弃战斗、击杀、进食、死亡），合并 1 秒内的重复。任务对象带 `agentHealth` 和 `events`（本任务开始后的，最多 10 条）。死亡时在 `die()` 中记录 `lastDeath`（此后原版会重置战斗记录，所以不能事后再取）：`cause` 是伤害类型的 msgId（`mob`、`fall`、`lava`、`inFire`、`drown`、`genericKill`…），`by` 为 "minecraft:zombie (mob)" 这类与游戏语言无关的描述。任务失败信息："agent died at x, y, z (minecraft:zombie (mob)); its items dropped there; agent_spawn brings it back; agent_state shows lastDeath"。
 
 寻路细节：只在已加载区块内搜索，最多 30000 个节点、水平 96 格。不进入水、岩浆、火、仙人掌、甜浆果丛、蜘蛛网、细雪等。挖掘时不挖与流体相邻的方块、会下落的方块（沙、砂砾）及其下方、带方块实体的方块、基岩，以及用最佳工具需要超过 5 秒才能挖掉的方块。
 

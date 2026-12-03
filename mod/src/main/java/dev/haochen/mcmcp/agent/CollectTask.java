@@ -28,16 +28,21 @@ public final class CollectTask extends AgentTask {
 	private GotoTask approach;
 	private int ticksOnCurrent;
 	private int waitedForFalling;
+	private final boolean dig;
 
 	public CollectTask(AgentPlayer agent, double radius) {
-		this(agent, radius, new HashSet<>());
+		this(agent, radius, new HashSet<>(), false);
 	}
 
-	/** {@code unreachable} (entity ids) is shared so repeated collects don't retry the same items. */
-	public CollectTask(AgentPlayer agent, double radius, Set<Integer> unreachable) {
+	/**
+	 * {@code unreachable} (entity ids) is shared so repeated collects don't retry the same items.
+	 * With {@code dig} the agent digs its way to items (e.g. drops left in a hole in a wall).
+	 */
+	public CollectTask(AgentPlayer agent, double radius, Set<Integer> unreachable, boolean dig) {
 		super(agent);
 		this.radius = radius;
 		this.unreachable = unreachable;
+		this.dig = dig;
 		snapshot(before);
 	}
 
@@ -65,7 +70,7 @@ public final class CollectTask extends AgentTask {
 				return Status.DONE;
 			}
 			ticksOnCurrent = 0;
-			approach = new GotoTask(agent, Pathfinder.near(current.blockPosition(), 1.5), "item " + current.getItem().getItem(), false);
+			approach = new GotoTask(agent, Pathfinder.near(current.blockPosition(), 1.5), "item " + current.getItem().getItem(), dig);
 		}
 		ticksOnCurrent++;
 		try {

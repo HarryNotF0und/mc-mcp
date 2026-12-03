@@ -426,7 +426,9 @@ SSH tunnel (`ssh -L 25580:127.0.0.1:25580 server`) and keep `MCMCP_URL` at its d
 | A see-through "ghost" of an old preview | Check the real blocks with `get_block`; then `refresh_view` on that box (or F3 + A). |
 | Head bumps on stairs built from a plan | Fixed: plans now get 3 blocks of headroom per step and `STAIRS_HEADROOM` reports anything in the way. Rebuild older houses' stairwells (revise or re-place). |
 | "screenshots need the game client" | You are on a dedicated server; use `get_layer_slices` instead. |
-| The agent "could not reach" something | It cannot swim or build bridges; move it closer with `agent_goto` (`dig: true`), or pick another target. |
+| The agent "could not reach" something | It cannot swim or build bridges. The error names the closest point it can reach; use `dig: true` (it then also digs down into caves), or pick another target. It opens doors and pushes through leaves on its own. |
+| The agent died | The job error and `agent_state.lastDeath` say what killed it and where; `agent_spawn` with the same name revives it (at its bed if it slept in one). Its items are on the ground where it died. |
+| A job stopped with "health is low" | Hostile mobs were close while its health was low; let it eat or fight, or change `stopJobsBelowHealth` with `agent_reflexes`. |
 | The agent stands still while a mob attacks / its job seems frozen | A reflex is acting (`agent_state` → `reflexes.doing`); the job continues afterwards. Give it a weapon, or turn `autoDefend` off. |
 | Watching: stuck in spectator mode | `agent_watch` with `stop: true` restores your game mode and position (after a server restart use `/gamemode`). |
 | "port already in use" in the log | Another world or server is using 25580; change `port` (and `MCMCP_URL`). |

@@ -16,6 +16,17 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import dev.haochen.mcmcp.api.Json;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.GameRules;
+
 /**
  * A server-side player with no client, controlled by agent tasks. Unlike a real player (whose
  * client simulates movement), it runs its own movement physics every tick from the inputs set
@@ -27,6 +38,16 @@ public final class AgentPlayer extends ServerPlayer {
 	private List<BlockPos> path = List.of();
 	private int waypoint;
 	private Reflexes reflexes = new Reflexes(new Reflexes.Settings());
+	/** Recent things that happened to the agent (hurt, tool broke, died...), oldest first. */
+	private final java.util.ArrayDeque<Event> events = new java.util.ArrayDeque<>();
+	private long eventSeq;
+	@Nullable
+	private JsonObject lastDeath;
+	private boolean revived;
+
+	/** Something that happened, numbered so a job can report only its own. */
+	public record Event(long seq, long gameTime, String text) {
+	}
 
 	private AgentPlayer(MinecraftServer server, ServerLevel level, GameProfile profile) {
 		super(server, level, profile, ClientInformation.createDefault());
@@ -39,10 +60,16 @@ public final class AgentPlayer extends ServerPlayer {
 		agent.reflexes = new Reflexes(settings);
 		server.getPlayerList().placeNewPlayer(new FakeConnection(), agent, new CommonListenerCookie(profile, 0, ClientInformation.createDefault(), false));
 		if (agent.isDeadOrDying()) {
-			// Saved while dead: come back with full health.
+			agent.revived = true;
+			// Saved while dead (vanilla keeps a dead player until the client respawns): come back
+			// like a respawn, with full health and food and nothing burning.
 			agent.setHealth(agent.getMaxHealth());
 			agent.getFoodData().setFoodLevel(20);
+			agent.getFoodData().setSaturation(5);
 			agent.deathTime = 0;
+			agent.clearFire();
+			agent.fallDistance = 0;
+			agent.removeAllEffects();
 		}
 		if (pos != null) {
 			agent.teleportTo(level, pos.x, pos.y, pos.z, agent.getYRot(), agent.getXRot());
@@ -70,6 +97,95 @@ public final class AgentPlayer extends ServerPlayer {
 
 	public Reflexes reflexes() {
 		return reflexes;
+	}
+
+	// ---- what happened ----
+
+	public void event(String text) {
+		long now = serverLevel().getGameTime();
+		Event last = events.peekLast();
+		// Merge repeats ("hurt by zombie") within a second so the log stays readable.
+		if (last != null && now - last.gameTime() < 20 && last.text().equals(text)) {
+			return;
+		}
+		if (events.size() >= 32) {
+			events.removeFirst();
+		}
+		events.addLast(new Event(++eventSeq, now, text));
+	}
+
+	public long eventSeq() {
+		return eventSeq;
+	}
+
+	/** Events after {@code afterSeq}, most recent last, at most {@code max}. */
+	public JsonArray events(long afterSeq, int max) {
+		JsonArray a = new JsonArray();
+		long now = serverLevel().getGameTime();
+		List<Event> list = events.stream().filter(e -> e.seq() > afterSeq).toList();
+		for (Event e : list.subList(Math.max(0, list.size() - max), list.size())) {
+			a.add((now - e.gameTime()) / 20 + "s ago: " + e.text());
+		}
+		return a;
+	}
+
+	/** Came back from a death in this spawn (so it should appear at its bed). */
+	public boolean revived() {
+		return revived;
+	}
+
+	void lastDeath(@Nullable JsonObject d) {
+		if (d != null) {
+			lastDeath = d;
+		}
+	}
+
+	@Nullable
+	public JsonObject lastDeath() {
+		return lastDeath;
+	}
+
+	@Override
+	public boolean hurt(DamageSource source, float amount) {
+		float before = getHealth();
+		boolean hurt = super.hurt(source, amount);
+		if (hurt && getHealth() < before) {
+			event("hurt by " + describe(source) + String.format(" (-%.1f, health %.1f)", before - getHealth(), getHealth()));
+		}
+		return hurt;
+	}
+
+	@Override
+	public void die(DamageSource source) {
+		// Record the cause now: the combat tracker is reset right after death.
+		JsonObject d = new JsonObject();
+		d.addProperty("cause", source.getMsgId());
+		d.addProperty("by", describe(source));
+		d.addProperty("message", getCombatTracker().getDeathMessage().getString());
+		d.add("pos", Json.blockPos(blockPosition()));
+		d.addProperty("dimension", level().dimension().location().toString());
+		d.addProperty("keepInventory", serverLevel().getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY));
+		d.add("recentEvents", events(0, 6));
+		lastDeath = d;
+		event("died: " + describe(source) + " at " + blockPosition().toShortString());
+		super.die(source);
+	}
+
+	@Override
+	public void onEquippedItemBroken(Item item, EquipmentSlot slot) {
+		event(BuiltInRegistries.ITEM.getKey(item) + " broke (worn out)");
+		super.onEquippedItemBroken(item, slot);
+	}
+
+	/** "fall", "lava", "minecraft:zombie (mob)", ... independent of the game language. */
+	public static String describe(DamageSource source) {
+		Entity by = source.getEntity();
+		if (by != null) {
+			String who = by instanceof Player p ? "player " + p.getGameProfile().getName()
+					: BuiltInRegistries.ENTITY_TYPE.getKey(by.getType()).toString();
+			return who + " (" + source.getMsgId() + ")";
+		}
+		return source.getMsgId();
 	}
 
 	// ---- movement ----

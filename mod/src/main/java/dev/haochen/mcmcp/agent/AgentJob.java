@@ -16,6 +16,7 @@ public final class AgentJob extends Job {
 	private final int maxTicks;
 	private int ticks;
 	private boolean complete;
+	private final long eventsFrom;
 
 	public AgentJob(AgentManager manager, AgentPlayer agent, String kind, String description, AgentTask task, int maxTicks) {
 		super(kind, agent.getGameProfile().getName() + ": " + description, 0);
@@ -23,6 +24,7 @@ public final class AgentJob extends Job {
 		this.agent = agent;
 		this.task = task;
 		this.maxTicks = maxTicks;
+		this.eventsFrom = agent.eventSeq();
 	}
 
 	@Override
@@ -32,12 +34,20 @@ public final class AgentJob extends Job {
 
 	@Override
 	protected int step(MinecraftServer server, int budget) {
+		if (agent.isDeadOrDying()) {
+			var d = agent.lastDeath();
+			String by = d == null ? agent.getCombatTracker().getDeathMessage().getString() : d.get("by").getAsString();
+			throw new RpcException(RpcException.INTERNAL_ERROR, "agent died at " + agent.blockPosition().toShortString()
+					+ " (" + by + ")" + (d != null && d.get("keepInventory").getAsBoolean() ? "; it keeps its inventory (keepInventory)"
+					: "; its items dropped there") + "; agent_spawn brings it back; agent_state shows lastDeath");
+		}
 		if (agent.isRemoved() || agent.hasDisconnected()) {
 			throw new RpcException(RpcException.INTERNAL_ERROR, "agent left the game");
 		}
-		if (agent.isDeadOrDying()) {
-			throw new RpcException(RpcException.INTERNAL_ERROR, "agent died at " + agent.blockPosition().toShortString()
-					+ " (" + agent.getCombatTracker().getDeathMessage().getString() + "); agent_spawn brings it back");
+		int stopBelow = agent.reflexes().settings().stopJobsBelowHealth;
+		if (agent.getHealth() <= stopBelow && Reflexes.threatCount(agent) > 0) {
+			throw new RpcException(RpcException.INTERNAL_ERROR, String.format("stopped: health is low (%.1f) with %d hostile mob(s) close; "
+					+ "eat, retreat (agent_goto away) or fight (agent_attack) before continuing", agent.getHealth(), Reflexes.threatCount(agent)));
 		}
 		if (agent.reflexes().active()) {
 			// A reflex (fighting back, eating) has the agent; the task waits and the clock stops.
@@ -80,5 +90,10 @@ public final class AgentJob extends Job {
 		out.addProperty("agent", agent.getGameProfile().getName());
 		out.add("result", task.result());
 		out.add("agentPos", dev.haochen.mcmcp.api.Json.blockPos(agent.blockPosition()));
+		out.addProperty("agentHealth", agent.getHealth());
+		var events = agent.events(eventsFrom, 10);
+		if (!events.isEmpty()) {
+			out.add("events", events);
+		}
 	}
 }
